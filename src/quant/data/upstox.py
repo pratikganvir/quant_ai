@@ -233,6 +233,10 @@ def _max_span_add_days(interval: CandleInterval) -> int:
     return max_inclusive_calendar_days(interval) - 1
 
 
+def _first_day_of_month(d: date) -> date:
+    return date(d.year, d.month, 1)
+
+
 def expand_fetch_window(
     from_d: date,
     to_d: date,
@@ -245,9 +249,16 @@ def expand_fetch_window(
     max_inc = max_inclusive_calendar_days(interval)
     span = (to_d - from_d).days + 1
     if span >= max_inc:
-        return from_d, to_d
-    from_wide = to_d - timedelta(days=max_inc - 1)
-    return from_wide, to_d
+        fetch_from, fetch_to = from_d, to_d
+    else:
+        from_wide = to_d - timedelta(days=max_inc - 1)
+        fetch_from, fetch_to = from_wide, to_d
+    if interval in INTRADAY_CANDLE_INTERVALS:
+        # Upstox v2 1-minute/30-minute: only the calendar month ending at ``to_date``.
+        month_start = _first_day_of_month(fetch_to)
+        if fetch_from < month_start:
+            fetch_from = month_start
+    return fetch_from, fetch_to
 
 
 def _range_chunks(
@@ -264,6 +275,9 @@ def _range_chunks(
     d = start
     while d <= end:
         chunk_end = min(d + timedelta(days=max_add), end)
+        if interval in INTRADAY_CANDLE_INTERVALS:
+            month_end = _last_day_of_month(d.year, d.month)
+            chunk_end = min(chunk_end, month_end)
         chunks.append((d, chunk_end))
         d = chunk_end + timedelta(days=1)
     return chunks
@@ -635,7 +649,14 @@ class UpstoxClient:
         if resp.status_code == 404:
             body: dict[str, Any] = {"status": "success", "data": {"candles": []}}
         elif resp.status_code >= 400:
-            raise UpstoxError(f"HTTP {resp.status_code} {url}: {resp.text[:400]}")
+            detail = resp.text[:400]
+            if interval in INTRADAY_CANDLE_INTERVALS and "UDAPI1148" in detail:
+                detail += (
+                    " (Upstox v2 intraday: from_date and to_date must lie in the same "
+                    f"calendar month as to_date; use sync chunks within one month. "
+                    f"Requested {from_d}..{to_d}.)"
+                )
+            raise UpstoxError(f"HTTP {resp.status_code} {url}: {detail}")
         else:
             body = resp.json()
         if self.use_cache:

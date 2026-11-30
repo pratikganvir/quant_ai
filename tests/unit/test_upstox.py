@@ -41,7 +41,26 @@ def test_expand_fetch_window_1minute():
     to = date(2024, 11, 25)
     wide_from, wide_to = expand_fetch_window(short_from, to, interval="1minute")
     assert wide_to == to
-    assert (wide_to - wide_from).days + 1 == max_inclusive_calendar_days("1minute")
+    assert wide_from == date(2024, 11, 1)
+    assert (wide_to - wide_from).days + 1 <= max_inclusive_calendar_days("1minute")
+
+
+def test_expand_fetch_window_1minute_stays_in_same_month():
+    """Short March gaps must not widen into February (Upstox v2 UDAPI1148)."""
+    short_from = date(2026, 3, 3)
+    to = date(2026, 3, 4)
+    wide_from, wide_to = expand_fetch_window(short_from, to, interval="1minute")
+    assert wide_to == to
+    assert wide_from >= date(2026, 3, 1)
+    assert wide_from <= short_from
+
+
+def test_interval_chunks_1minute_do_not_cross_month():
+    from quant.data.upstox import _interval_chunks
+
+    chunks = _interval_chunks("1minute", date(2026, 3, 15), date(2026, 4, 10))
+    assert chunks[0][1] == date(2026, 3, 31)
+    assert chunks[1][0] == date(2026, 4, 1)
 
 
 def test_candles_to_dataframe():

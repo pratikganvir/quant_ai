@@ -22,6 +22,7 @@ from quant.config import (
     UPSTOX_DAILY_MAX_INCLUSIVE_DAYS,
     UPSTOX_HTTP_MAX_ATTEMPTS,
     UPSTOX_MIN_INTERVAL_S,
+    UPSTOX_MINUTE_MAX_INCLUSIVE_DAYS,
     UPSTOX_MONTHLY_MAX_INCLUSIVE_DAYS,
     UPSTOX_RATE_PER_30MIN,
     UPSTOX_RATE_PER_MINUTE,
@@ -40,7 +41,9 @@ from quant.data.tejhq import (
 
 UPSTOX_BASE_URL = "https://api.upstox.com/v2"
 NSE_INSTRUMENTS_URL = "https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz"
-CandleInterval = str  # day | month | week
+CandleInterval = str  # day | month | week | 1minute
+
+INTRADAY_CANDLE_INTERVALS = frozenset({"1minute", "30minute"})
 
 
 class UpstoxError(RuntimeError):
@@ -153,6 +156,10 @@ def write_json_cache(path: Path, payload: Mapping[str, Any]) -> None:
     tmp.replace(path)
 
 
+def _is_intraday_interval(interval: CandleInterval) -> bool:
+    return interval in INTRADAY_CANDLE_INTERVALS
+
+
 def candles_to_dataframe(candles: Sequence[Sequence[Any]], symbol: str) -> pd.DataFrame:
     rows: list[dict[str, Any]] = []
     for c in candles:
@@ -181,8 +188,41 @@ def candles_to_dataframe(candles: Sequence[Sequence[Any]], symbol: str) -> pd.Da
     return out[cols]
 
 
+def candles_to_intraday_dataframe(candles: Sequence[Sequence[Any]], symbol: str) -> pd.DataFrame:
+    """OHLCV rows with ``datetime`` (bar open) plus ``date`` (session date) for gap planning."""
+    rows: list[dict[str, Any]] = []
+    sym = symbol.upper()
+    for c in candles:
+        if not c or len(c) < 6:
+            continue
+        ts = pd.to_datetime(c[0], errors="coerce")
+        if pd.isna(ts):
+            continue
+        rows.append(
+            {
+                "datetime": ts,
+                "date": ts.date(),
+                "symbol": sym,
+                "open": float(c[1]),
+                "high": float(c[2]),
+                "low": float(c[3]),
+                "close": float(c[4]),
+                "volume": float(c[5]),
+                "series": "EQ",
+            }
+        )
+    if not rows:
+        return pd.DataFrame(
+            columns=["datetime", "date", "symbol", "open", "high", "low", "close", "volume", "series"]
+        )
+    out = pd.DataFrame(rows).sort_values("datetime").drop_duplicates("datetime", keep="last")
+    return out
+
+
 def max_inclusive_calendar_days(interval: CandleInterval) -> int:
     """Widest inclusive date span per Upstox historical-candle request."""
+    if interval in INTRADAY_CANDLE_INTERVALS:
+        return UPSTOX_MINUTE_MAX_INCLUSIVE_DAYS
     if interval in ("month", "week"):
         return UPSTOX_MONTHLY_MAX_INCLUSIVE_DAYS
     return UPSTOX_DAILY_MAX_INCLUSIVE_DAYS
@@ -247,7 +287,7 @@ def _expected_units_in_range(start: date, end: date, *, interval: CandleInterval
     """Calendar units we expect bars for in ``[start, end]`` (weekdays / month-ends / weeks)."""
     if end < start:
         return []
-    if interval == "day":
+    if interval == "day" or interval in INTRADAY_CANDLE_INTERVALS:
         from quant.data.tejhq import iter_weekdays
 
         return list(iter_weekdays(start, end))
@@ -620,8 +660,11 @@ class UpstoxClient:
             return {"symbol": sym, "status": "unknown_symbol", "rows": 0, "interval": interval}
         out_path = symbol_history_path(self.cache_dir, sym, interval=interval)
         existing = pd.DataFrame()
+        intraday = _is_intraday_interval(interval)
         if out_path.is_file() and not refresh_cache:
             existing = pd.read_parquet(out_path)
+            if intraday and "datetime" in existing.columns:
+                existing["datetime"] = pd.to_datetime(existing["datetime"], errors="coerce")
             if "date" in existing.columns:
                 existing["date"] = pd.to_datetime(existing["date"]).dt.date
 
@@ -649,7 +692,11 @@ class UpstoxClient:
             candles = self.fetch_candles(
                 inst, fetch_from, fetch_to, interval=interval, refresh_cache=refresh_cache
             )
-            chunk = candles_to_dataframe(candles, sym)
+            chunk = (
+                candles_to_intraday_dataframe(candles, sym)
+                if intraday
+                else candles_to_dataframe(candles, sym)
+            )
             if not chunk.empty:
                 frames.append(chunk)
 
@@ -657,8 +704,14 @@ class UpstoxClient:
             return {"symbol": sym, "status": "no_rows", "rows": 0, "path": str(out_path)}
 
         merged = pd.concat(frames, ignore_index=True)
-        merged["date"] = pd.to_datetime(merged["date"]).dt.date
-        merged = merged.sort_values("date").drop_duplicates("date", keep="last")
+        if intraday:
+            merged["datetime"] = pd.to_datetime(merged["datetime"], errors="coerce")
+            merged["date"] = pd.to_datetime(merged["date"]).dt.date
+            merged = merged.dropna(subset=["datetime"]).sort_values("datetime")
+            merged = merged.drop_duplicates("datetime", keep="last")
+        else:
+            merged["date"] = pd.to_datetime(merged["date"]).dt.date
+            merged = merged.sort_values("date").drop_duplicates("date", keep="last")
         out_path.parent.mkdir(parents=True, exist_ok=True)
         pq.write_table(pa.Table.from_pandas(merged, preserve_index=False), out_path, compression="snappy")
         return {
@@ -666,8 +719,8 @@ class UpstoxClient:
             "status": "updated",
             "rows": len(merged),
             "path": str(out_path),
-            "first": str(merged["date"].min()),
-            "last": str(merged["date"].max()),
+            "first": str(merged["datetime"].min() if intraday else merged["date"].min()),
+            "last": str(merged["datetime"].max() if intraday else merged["date"].max()),
             "api_calls": api_calls,
             "interval": interval,
         }

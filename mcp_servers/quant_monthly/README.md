@@ -1,6 +1,6 @@
 # Quant OHLCV cache — MCP + REST
 
-Serves **local** Upstox **monthly** (`nse_month/`), **daily** (`nse/`) OHLCV, and **fundamentals** (`fundamentals/{SYMBOL}/`) JSON (no Upstox API on read). One process, one port.
+Serves **local** Upstox **monthly** (`nse_month/`), **daily** (`nse/`), **1-minute** (`nse_1minute/`) OHLCV, and **fundamentals** (`fundamentals/{SYMBOL}/`) JSON (no Upstox API on read). One process, one port.
 
 ## Install
 
@@ -32,10 +32,11 @@ Overrides: `QUANT_USER`, `QUANT_DATA_DIR`, `QUANT_PORT`, `QUANT_BIND` (see scrip
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/health` | Liveness + monthly/daily/fundamentals cache dirs |
-| GET | `/api/stocks` | Inventory (`?prefix=REL`, `?interval=daily` default monthly) |
+| GET | `/health` | Liveness + monthly/daily/minute/fundamentals cache dirs |
+| GET | `/api/stocks` | Inventory (`?prefix=REL`, `?interval=daily|minute` default monthly) |
 | GET | `/api/monthly/{symbol}` | Monthly bars (`?start=&end=&limit=120`) |
 | GET | `/api/daily/{symbol}` | Daily bars (`?start=&end=&limit=500`) |
+| GET | `/api/minute/{symbol}` | 1-minute bars (`?start=&end=&limit=5000`) |
 | GET | `/api/fundamentals/stocks` | Symbols with fundamentals cache (`?prefix=REL`) |
 | GET | `/api/fundamentals/{symbol}/{resource}` | Cached fundamentals (`profile`, `key-ratios`, …) |
 | GET | `/api/key-ratios/stocks` | Symbols with key-ratios cache (`?prefix=REL`) |
@@ -47,6 +48,7 @@ Overrides: `QUANT_USER`, `QUANT_DATA_DIR`, `QUANT_PORT`, `QUANT_BIND` (see scrip
 
 - `list_available_stocks` / `get_monthly_ohlcv` — monthly
 - `list_daily_stocks` / `get_daily_ohlcv` — daily
+- `list_minute_stocks` / `get_minute_ohlcv` — 1-minute (`scripts/sync_upstox_nse_minute.py`)
 - `list_fundamentals_stocks` / `get_fundamentals` — fundamentals (populate via `scripts/sync_upstox_fundamentals.py`)
 - `list_key_ratios_stocks` / `get_key_ratios` — key-ratios only (`scripts/sync_upstox_key_ratios.sh`)
 - `list_share_holdings_stocks` / `get_share_holdings` — share-holdings (`scripts/sync_upstox_share_holdings.sh`)

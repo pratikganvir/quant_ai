@@ -97,6 +97,14 @@ Cursor MCP (stdio): see [`mcp_servers/quant_monthly/README.md`](mcp_servers/quan
 
 Daily bars use the **same** MCP as monthly (`quant_monthly` on port **8765**): `GET /api/daily/{symbol}` after `sync_upstox_nse_daily` fills `raw/upstox/symbols/nse/`.
 
+**1-minute** (Upstox v2, ~6 months lookback, 30 calendar days per API request):
+
+```bash
+PYTHONPATH=src python scripts/sync_upstox_nse_minute.py --symbol RELIANCE --start 2025-11-01 --end 2025-11-30
+```
+
+MCP / REST: `GET /api/minute/{symbol}?start=&end=` and tools `list_minute_stocks` / `get_minute_ohlcv`. Cache: `raw/upstox/symbols/nse_1minute/{SYMBOL}.parquet`.
+
 Set `QUANT_DATA_SYNC_SOURCE=tejhq` if you still want TejHQ scripts by default on the VM.
 
 ### TejHQ (optional source)

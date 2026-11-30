@@ -72,6 +72,8 @@ UPSTOX_DAILY_MAX_INCLUSIVE_DAYS = int(os.getenv("UPSTOX_DAILY_MAX_INCLUSIVE_DAYS
 UPSTOX_MONTHLY_MAX_INCLUSIVE_DAYS = int(
     os.getenv("UPSTOX_MONTHLY_MAX_INCLUSIVE_DAYS", str(365 * 10))
 )
+# Upstox v2: 1-minute history is one calendar month per request (final month up to to_date).
+UPSTOX_MINUTE_MAX_INCLUSIVE_DAYS = int(os.getenv("UPSTOX_MINUTE_MAX_INCLUSIVE_DAYS", "30"))
 
 # Preferred daily sync: upstox | tejhq (scripts only; both write nse_cm_*.parquet)
 DATA_SYNC_SOURCE = os.getenv("QUANT_DATA_SYNC_SOURCE", "upstox").lower()

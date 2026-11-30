@@ -26,6 +26,12 @@ from quant.data.daily_cache import (
     get_daily_bars,
     list_daily_stock_coverage,
 )
+from quant.data.minute_cache import (
+    coverage_as_dicts as minute_coverage_as_dicts,
+    get_minute_bars,
+    list_minute_stock_coverage,
+    minute_symbols_dir,
+)
 from quant.data.fundamentals_cache import (
     fundamentals_coverage_as_dicts,
     get_fundamentals,
@@ -47,20 +53,22 @@ server = MCPServer(
     "quant-monthly",
     title="Quant NSE OHLCV Cache",
     description=(
-        "Cached Upstox monthly (nse_month/) and daily (nse/) OHLCV under QUANT_DATA_DIR/raw/upstox/symbols/."
+        "Cached Upstox monthly (nse_month/), daily (nse/), and 1-minute (nse_1minute/) OHLCV under QUANT_DATA_DIR/raw/upstox/symbols/."
     ),
     instructions=(
         "Monthly: list_available_stocks + get_monthly_ohlcv. "
         "Daily: list_daily_stocks + get_daily_ohlcv. "
+        "1-minute: list_minute_stocks + get_minute_ohlcv (populate via scripts/sync_upstox_nse_minute.py). "
         "Fundamentals: list_fundamentals_stocks + get_fundamentals (cache from sync_upstox_fundamentals). "
         "Key ratios: list_key_ratios_stocks + get_key_ratios. "
         "Share holdings: list_share_holdings_stocks + get_share_holdings. "
-        "REST: GET /api/stocks?interval=monthly|daily, /api/monthly/{symbol}, /api/daily/{symbol}, "
+        "REST: GET /api/stocks?interval=monthly|daily|minute, /api/monthly/{symbol}, /api/daily/{symbol}, "
+        "/api/minute/{symbol}, "
         "/api/fundamentals/stocks, /api/fundamentals/{symbol}/{resource}, "
         "/api/key-ratios/stocks, /api/key-ratios/{symbol}, "
         "/api/share-holdings/stocks, /api/share-holdings/{symbol}."
     ),
-    version="1.2.2",
+    version="1.3.0",
 )
 
 
@@ -117,6 +125,34 @@ def get_daily_ohlcv(
 ) -> dict:
     sym = symbol.strip().upper()
     bars = get_daily_bars(sym, date_start=date_start, date_end=date_end, limit=limit)
+    return {"symbol": sym, "count": len(bars), "bars": bars}
+
+
+@server.tool(
+    title="List stocks with 1-minute data",
+    description="Symbols that have a local Upstox 1-minute parquet cache (first/last bar, row count).",
+)
+def list_minute_stocks() -> dict:
+    rows = list_minute_stock_coverage()
+    return {
+        "cache_dir": str(minute_symbols_dir()),
+        "count": len(rows),
+        "stocks": minute_coverage_as_dicts(rows),
+    }
+
+
+@server.tool(
+    title="Get 1-minute OHLCV",
+    description="Return cached 1-minute candles for one NSE symbol (optional datetime/date range, tail limit).",
+)
+def get_minute_ohlcv(
+    symbol: str,
+    date_start: str | None = None,
+    date_end: str | None = None,
+    limit: int | None = 5000,
+) -> dict:
+    sym = symbol.strip().upper()
+    bars = get_minute_bars(sym, date_start=date_start, date_end=date_end, limit=limit)
     return {"symbol": sym, "count": len(bars), "bars": bars}
 
 
@@ -244,6 +280,8 @@ def _stock_interval(request: Request) -> str:
     raw = (request.query_params.get("interval") or "monthly").strip().lower()
     if raw in ("day", "daily", "d"):
         return "daily"
+    if raw in ("minute", "1minute", "1m", "m1"):
+        return "minute"
     return "monthly"
 
 
@@ -254,6 +292,7 @@ async def health(_: Request) -> Response:
             "status": "ok",
             "monthly_cache_dir": str(monthly_symbols_dir()),
             "daily_cache_dir": str(daily_symbols_dir()),
+            "minute_cache_dir": str(minute_symbols_dir()),
             "fundamentals_cache_dir": str(fundamentals_root()),
         }
     )
@@ -267,6 +306,10 @@ async def http_list_stocks(request: Request) -> Response:
         rows = list_daily_stock_coverage()
         cache_dir = daily_symbols_dir()
         stocks = daily_coverage_as_dicts(rows)
+    elif interval == "minute":
+        rows = list_minute_stock_coverage()
+        cache_dir = minute_symbols_dir()
+        stocks = minute_coverage_as_dicts(rows)
     else:
         rows = list_monthly_stock_coverage()
         cache_dir = monthly_symbols_dir()
@@ -307,6 +350,24 @@ async def http_daily_bars(request: Request) -> Response:
     q = request.query_params
     try:
         bars = get_daily_bars(
+            symbol,
+            date_start=q.get("start"),
+            date_end=q.get("end"),
+            limit=int(q["limit"]) if q.get("limit") else None,
+        )
+    except FileNotFoundError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=404)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse({"symbol": symbol.strip().upper(), "count": len(bars), "bars": bars})
+
+
+@server.custom_route("/api/minute/{symbol}", methods=["GET"], include_in_schema=True)
+async def http_minute_bars(request: Request) -> Response:
+    symbol = request.path_params["symbol"]
+    q = request.query_params
+    try:
+        bars = get_minute_bars(
             symbol,
             date_start=q.get("start"),
             date_end=q.get("end"),
@@ -458,6 +519,7 @@ async def _main() -> None:
     print(f"UPSTOX_CACHE_DIR={UPSTOX_CACHE_DIR}", file=sys.stderr)
     print(f"monthly_symbols={monthly_symbols_dir()}", file=sys.stderr)
     print(f"daily_symbols={daily_symbols_dir()}", file=sys.stderr)
+    print(f"minute_symbols={minute_symbols_dir()}", file=sys.stderr)
     print(f"fundamentals={fundamentals_root()}", file=sys.stderr)
     if args.stdio:
         await server.run_stdio_async()

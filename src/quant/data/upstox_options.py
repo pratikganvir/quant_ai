@@ -26,13 +26,17 @@ from quant.data.upstox import (
     NSE_INSTRUMENTS_URL,
     UPSTOX_BASE_URL,
     CandleInterval,
+    CandleSpec,
     UpstoxClient,
     UpstoxError,
     candle_api_cache_path,
-    expand_fetch_window,
+    historical_candle_url,
+    _normalize_bar_datetimes,
+    parse_candle_period,
     read_json_cache,
-    symbol_api_chunks,
+    windows_to_fetch,
     write_json_cache,
+    _pending_fields,
     _is_intraday_interval,
 )
 
@@ -146,17 +150,21 @@ def option_candle_url(
     from_d: date,
     *,
     expired: bool,
+    api_version: str = "auto",
 ) -> str:
+    spec = interval if isinstance(interval, CandleSpec) else parse_candle_period(interval, api_version=api_version)
     enc_key = quote(instrument_key, safe="")
     if expired:
+        if spec.api_version != "v2" or not spec.v2_interval:
+            raise ValueError(
+                "Expired option history is only on Upstox v2 "
+                "(1minute, 30minute, day, week, month)."
+            )
         return (
             f"{UPSTOX_BASE_URL}/expired-instruments/historical-candle/"
-            f"{enc_key}/{interval}/{to_d.isoformat()}/{from_d.isoformat()}"
+            f"{enc_key}/{spec.v2_interval}/{to_d.isoformat()}/{from_d.isoformat()}"
         )
-    return (
-        f"{UPSTOX_BASE_URL}/historical-candle/{enc_key}/{interval}/"
-        f"{to_d.isoformat()}/{from_d.isoformat()}"
-    )
+    return historical_candle_url(instrument_key, spec, to_d, from_d)
 
 
 def candles_to_option_dataframe(
@@ -456,9 +464,11 @@ def fetch_option_candles(
     interval: CandleInterval = "day",
     expired: bool = False,
     refresh_cache: bool = False,
+    api_version: str = "auto",
 ) -> list[list[Any]]:
+    spec = parse_candle_period(interval, api_version=api_version)
     cache_path = candle_api_cache_path(
-        client.cache_dir, instrument_key, to_d, from_d, interval=interval
+        client.cache_dir, instrument_key, to_d, from_d, interval=spec.key
     )
     if client.use_cache and not refresh_cache:
         cached = read_json_cache(cache_path)
@@ -467,7 +477,7 @@ def fetch_option_candles(
             candles = data.get("candles", [])
             return candles if isinstance(candles, list) else []
 
-    url = option_candle_url(instrument_key, interval, to_d, from_d, expired=expired)
+    url = option_candle_url(instrument_key, spec, to_d, from_d, expired=expired, api_version=spec.api_version)
     resp = client._http_get(url, timeout=60.0)
     if resp.status_code == 404:
         body: dict[str, Any] = {"status": "success", "data": {"candles": []}}
@@ -638,7 +648,11 @@ def sync_option_contract(
     *,
     interval: CandleInterval = "day",
     refresh_cache: bool = False,
+    api_version: str = "auto",
+    max_missing_days: int | None = None,
 ) -> dict[str, Any]:
+    spec = parse_candle_period(interval, api_version=api_version)
+    interval = spec.key
     window = clip_contract_window(contract, start, end)
     meta = {
         "symbol": contract.cache_symbol,
@@ -649,22 +663,47 @@ def sync_option_contract(
         "option_type": contract.option_type,
         "expired": contract.expired,
         "interval": interval,
+        "api_version": spec.api_version,
         "instrument_key": contract.instrument_key,
     }
+    if contract.expired and spec.api_version != "v2":
+        return {
+            **meta,
+            "status": "bad_request",
+            "error": "Expired option history is only on Upstox v2 (1minute, 30minute, day, week, month).",
+            "rows": 0,
+            "api_calls": 0,
+        }
     if window is None:
         return {**meta, "status": "out_of_range", "rows": 0, "api_calls": 0}
     start_d, end_d = window
     out_path = option_history_path(client.cache_dir, contract.cache_symbol, interval=interval)
     existing = pd.DataFrame()
     intraday = _is_intraday_interval(interval)
-    if out_path.is_file() and not refresh_cache:
+    if out_path.is_file():
         existing = pd.read_parquet(out_path)
         if intraday and "datetime" in existing.columns:
             existing["datetime"] = pd.to_datetime(existing["datetime"], errors="coerce")
         if "date" in existing.columns:
             existing["date"] = pd.to_datetime(existing["date"]).dt.date
 
-    ranges_to_fetch = symbol_api_chunks(existing, start_d, end_d, interval=interval)
+    ranges_to_fetch, leftover = windows_to_fetch(
+        existing,
+        start_d,
+        end_d,
+        spec=spec,
+        refresh_cache=refresh_cache,
+        max_missing_days=max_missing_days,
+    )
+    if not ranges_to_fetch and leftover:
+        return {
+            **meta,
+            "status": "partial",
+            "rows": len(existing),
+            "path": str(out_path),
+            "api_calls": 0,
+            **_pending_fields(leftover),
+        }
     if not ranges_to_fetch and not existing.empty:
         return {
             **meta,
@@ -684,7 +723,7 @@ def sync_option_contract(
                 file=sys.stderr,
                 flush=True,
             )
-        fetch_from, fetch_to = expand_fetch_window(a, b, interval=interval)
+        fetch_from, fetch_to = a, b
         if not refresh_cache and read_json_cache(
             candle_api_cache_path(
                 client.cache_dir,
@@ -703,6 +742,7 @@ def sync_option_contract(
             interval=interval,
             expired=contract.expired,
             refresh_cache=refresh_cache,
+            api_version=spec.api_version,
         )
         chunk = candles_to_option_dataframe(
             candles, contract.cache_symbol, interval=interval
@@ -711,11 +751,18 @@ def sync_option_contract(
             frames.append(chunk)
 
     if not frames:
-        return {**meta, "status": "no_rows", "rows": 0, "path": str(out_path), "api_calls": api_calls}
+        return {
+            **meta,
+            "status": "partial" if leftover else "no_rows",
+            "rows": 0,
+            "path": str(out_path),
+            "api_calls": api_calls,
+            **_pending_fields(leftover),
+        }
 
     merged = pd.concat(frames, ignore_index=True)
     if intraday:
-        merged["datetime"] = pd.to_datetime(merged["datetime"], errors="coerce")
+        merged["datetime"] = _normalize_bar_datetimes(merged["datetime"])
         merged["date"] = pd.to_datetime(merged["date"]).dt.date
         merged = merged.dropna(subset=["datetime"]).sort_values("datetime")
         merged = merged.drop_duplicates("datetime", keep="last")
@@ -730,12 +777,13 @@ def sync_option_contract(
     pq.write_table(pa.Table.from_pandas(merged, preserve_index=False), out_path, compression="snappy")
     return {
         **meta,
-        "status": "updated",
+        "status": "partial" if leftover else "updated",
         "rows": len(merged),
         "path": str(out_path),
         "first": first,
         "last": last,
         "api_calls": api_calls,
+        **_pending_fields(leftover),
     }
 
 

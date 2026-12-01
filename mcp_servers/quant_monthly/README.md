@@ -73,7 +73,7 @@ Overrides: `QUANT_USER`, `QUANT_DATA_DIR`, `QUANT_PORT`, `QUANT_BIND` (see scrip
 
 ## MCP tools
 
-- `sync_market_data` / `get_ohlcv` — any stock, index (`NIFTY`, `BANKNIFTY`, …), option (`…CE`/`…PE`), or `instrument_key`, for `day` / `week` / `month` / `1minute` / `30minute`. A window already on disk does not call Upstox. 1-minute requests are capped at 120 days and 30-minute at 400 days.
+- `sync_market_data` / `get_ohlcv` — any stock, index (`NIFTY`, `BANKNIFTY`, …), option (`…CE`/`…PE`), or `instrument_key`. Periods: `day`, `week`, `month`, `1minute`–`300minute`, `1hour`–`5hour`. `api_version=auto` uses Upstox **v2** for `1minute`, `30minute`, `day`, `week`, and `month` (same cache files as before) and **v3** for every other candle. Pass `api_version=v3` to force the v3 URL. A passed `start`/`end` fetches only dates missing inside that window. Bars already in the parquet stay, including dates outside the window and dates inside it that are already present. One call requests at most 120 missing days for 1–15 minute candles and 400 for longer intraday candles; the response still includes the cached bars, and `pending_from`/`pending_to` mark anything not fetched yet.
 - `list_available_stocks` / `get_monthly_ohlcv` — monthly (fetches when the cache does not cover the request)
 - `list_daily_stocks` / `get_daily_ohlcv` — daily
 - `list_minute_stocks` / `get_minute_ohlcv` — 1-minute (`scripts/sync_upstox_nse_minute.py` still works for bulk sync)

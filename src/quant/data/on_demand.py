@@ -16,15 +16,19 @@ from typing import Any
 import pandas as pd
 
 from quant.data.upstox import (
-    INTRADAY_CANDLE_INTERVALS,
     UpstoxClient,
     UpstoxError,
+    parse_candle_period,
+    symbol_api_chunks,
     symbol_history_path,
+    _is_intraday_interval,
 )
 from quant.data.upstox_options import (
     INDEX_UNDERLYING_KEYS,
     filter_contracts,
     load_nse_fo_opt_map,
+    option_cache_symbol,
+    option_history_path,
     read_all_option_contracts,
     sync_option_contract,
 )
@@ -33,33 +37,20 @@ _SYNC_LOCK = threading.Lock()
 _OPTION_TAIL = re.compile(r"\d+(?:\.\d+)?(?:CE|PE)$")
 _UNSAFE = re.compile(r"[^A-Z0-9._-]+")
 
-PERIOD_ALIASES: dict[str, str] = {
-    "d": "day",
-    "1d": "day",
-    "day": "day",
-    "daily": "day",
-    "w": "week",
-    "week": "week",
-    "weekly": "week",
-    "m": "month",
-    "month": "month",
-    "monthly": "month",
-    "1m": "1minute",
-    "min": "1minute",
-    "minute": "1minute",
-    "1minute": "1minute",
-    "30m": "30minute",
-    "30minute": "30minute",
-}
+def normalize_period(period: str | None, *, api_version: str = "auto") -> str:
+    return parse_candle_period(period, api_version=api_version).key
 
-# Hard stop so one MCP call cannot walk years of 1-minute history.
-_MAX_SPAN_DAYS: dict[str, int] = {
-    "day": 365 * 20,
-    "week": 365 * 30,
-    "month": 365 * 40,
-    "1minute": 120,
-    "30minute": 400,
-}
+
+def request_span_cap(period: str, *, api_version: str = "auto") -> int:
+    """Safety cap for one MCP sync, wider than a single Upstox HTTP window."""
+    spec = parse_candle_period(period, api_version=api_version)
+    if spec.same_calendar_month:
+        return 120
+    if spec.intraday:
+        return 400
+    if spec.key == "day":
+        return 365 * 20
+    return 365 * 40
 
 _PUBLIC_KEYS = (
     "symbol",
@@ -78,16 +69,11 @@ _PUBLIC_KEYS = (
     "expiry",
     "strike",
     "option_type",
+    "api_version",
+    "partial",
+    "pending_from",
+    "pending_to",
 )
-
-
-def normalize_period(period: str | None) -> str:
-    key = (period or "day").strip().lower()
-    try:
-        return PERIOD_ALIASES[key]
-    except KeyError as exc:
-        choices = "day, week, month, 1minute, 30minute"
-        raise ValueError(f"Unknown period {period!r}. Use one of: {choices}.") from exc
 
 
 def looks_like_option(symbol: str) -> bool:
@@ -137,7 +123,7 @@ def read_ohlcv_bars(
     if df.empty:
         return []
 
-    intraday = interval in INTRADAY_CANDLE_INTERVALS and "datetime" in df.columns
+    intraday = _is_intraday_interval(interval) and "datetime" in df.columns
     if intraday:
         df["datetime"] = pd.to_datetime(df["datetime"], errors="coerce")
         df = df.dropna(subset=["datetime"])
@@ -204,25 +190,23 @@ def resolve_window(
     date_end: str | date | None,
     *,
     today: date | None = None,
+    api_version: str = "auto",
 ) -> tuple[date, date]:
-    """Default a missing bound, then reject ranges past the per-period cap."""
+    """Default a missing bound. An explicit range is kept even when it is only partly cached."""
+    spec = parse_candle_period(interval, api_version=api_version)
     end = _as_date(date_end) or (today or date.today())
     start = _as_date(date_start)
     if start is None:
-        if interval in INTRADAY_CANDLE_INTERVALS:
+        if spec.same_calendar_month:
             start = end - timedelta(days=29)
-        elif interval == "day":
+        elif spec.key == "day":
             start = end - timedelta(days=365)
+        elif spec.intraday:
+            start = end - timedelta(days=89)
         else:
             start = end - timedelta(days=365 * 10)
     if start > end:
         raise ValueError(f"date_start {start.isoformat()} is after date_end {end.isoformat()}")
-    span = (end - start).days + 1
-    cap = _MAX_SPAN_DAYS[interval]
-    if span > cap:
-        raise ValueError(
-            f"{interval} sync of {span} days exceeds the cap of {cap} days. Narrow date_start and date_end."
-        )
     return start, end
 
 
@@ -289,6 +273,8 @@ def _sync_equity_like(
     end: date,
     interval: str,
     refresh: bool,
+    api_version: str = "auto",
+    max_missing_days: int | None = None,
 ) -> dict[str, Any]:
     base = _base(
         symbol=symbol,
@@ -298,6 +284,7 @@ def _sync_equity_like(
         end=end,
         instrument_key=instrument_key,
     )
+    base["api_version"] = api_version
     try:
         synced = client.sync_symbol(
             symbol,
@@ -307,6 +294,8 @@ def _sync_equity_like(
             refresh_cache=refresh,
             instrument_key=instrument_key,
             history_path=history_path,
+            api_version=api_version,
+            max_missing_days=max_missing_days,
         )
     except UpstoxError as exc:
         return {**base, "status": "error", "error": str(exc), "rows": 0, "api_calls": 0}
@@ -322,6 +311,40 @@ def _resolve_option(client: UpstoxClient, symbol: str) -> list[Any]:
     return filter_contracts(load_nse_fo_opt_map(client), symbols=[symbol])
 
 
+def _option_cache_hit(
+    client: UpstoxClient,
+    symbol: str,
+    start: date,
+    end: date,
+    interval: str,
+    *,
+    api_version: str,
+) -> dict[str, Any] | None:
+    """Return a cached summary when the option parquet already covers the window."""
+    spec = parse_candle_period(interval, api_version=api_version)
+    cache_dir = getattr(client, "cache_dir", None)
+    if cache_dir is None:
+        return None
+    path = option_history_path(cache_dir, option_cache_symbol(symbol), interval=spec.key)
+    if not path.is_file():
+        return None
+    existing = pd.read_parquet(path)
+    if existing.empty or "date" not in existing.columns:
+        return None
+    existing = existing.copy()
+    existing["date"] = pd.to_datetime(existing["date"]).dt.date
+    if symbol_api_chunks(existing, start, end, interval=spec.key, spec=spec):
+        return None
+    return {
+        "status": "cached",
+        "rows": len(existing),
+        "api_calls": 0,
+        "path": str(path),
+        "interval": spec.key,
+        "api_version": spec.api_version,
+    }
+
+
 def _sync_option(
     client: UpstoxClient,
     symbol: str,
@@ -329,8 +352,17 @@ def _sync_option(
     end: date,
     interval: str,
     refresh: bool,
+    api_version: str = "auto",
+    max_missing_days: int | None = None,
 ) -> dict[str, Any]:
     base = _base(symbol=symbol.strip().upper(), instrument="option", period=interval, start=start, end=end)
+    base["api_version"] = api_version
+    if not refresh:
+        cached = _option_cache_hit(
+            client, symbol, start, end, interval, api_version=api_version
+        )
+        if cached is not None:
+            return {**base, **cached, "instrument": "option"}
     try:
         matches = _resolve_option(client, symbol)
     except (UpstoxError, ValueError) as exc:
@@ -352,6 +384,8 @@ def _sync_option(
             end,
             interval=interval,
             refresh_cache=refresh,
+            api_version=api_version,
+            max_missing_days=max_missing_days,
         )
     except UpstoxError as exc:
         return {**base, "status": "error", "error": str(exc), "rows": 0, "api_calls": 0}
@@ -373,6 +407,7 @@ def ensure_market_data(
     limit: int | None = None,
     client: UpstoxClient | None = None,
     today: date | None = None,
+    api_version: str = "auto",
 ) -> dict[str, Any]:
     """Sync one instrument for ``period`` when the local cache does not already cover it.
 
@@ -396,8 +431,10 @@ def ensure_market_data(
         }
 
     try:
-        interval = normalize_period(period)
-        start, end = resolve_window(interval, date_start, date_end, today=today)
+        interval = normalize_period(period, api_version=api_version)
+        start, end = resolve_window(
+            interval, date_start, date_end, today=today, api_version=api_version
+        )
     except ValueError as exc:
         return {"status": "bad_request", "error": str(exc), "symbol": label.upper(), "period": period}
 
@@ -426,9 +463,12 @@ def ensure_market_data(
         }
 
     owner = client or UpstoxClient()
+    budget = request_span_cap(interval, api_version=api_version)
     with _SYNC_LOCK:
         if kind == "option":
-            result = _sync_option(owner, label, start, end, interval, refresh)
+            result = _sync_option(
+                owner, label, start, end, interval, refresh, api_version, budget
+            )
         elif kind == "index":
             sym = label.upper()
             resolved = INDEX_UNDERLYING_KEYS.get(sym)
@@ -451,6 +491,8 @@ def ensure_market_data(
                     end=end,
                     interval=interval,
                     refresh=refresh,
+                    api_version=api_version,
+                    max_missing_days=budget,
                 )
         elif kind == "instrument":
             assert key is not None
@@ -465,6 +507,8 @@ def ensure_market_data(
                 end=end,
                 interval=interval,
                 refresh=refresh,
+                api_version=api_version,
+                max_missing_days=budget,
             )
         else:
             result = _sync_equity_like(
@@ -477,6 +521,8 @@ def ensure_market_data(
                 end=end,
                 interval=interval,
                 refresh=refresh,
+                api_version=api_version,
+                max_missing_days=budget,
             )
         return _with_bars(
             result,

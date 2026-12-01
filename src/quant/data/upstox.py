@@ -5,6 +5,8 @@ from __future__ import annotations
 import gzip
 import json
 import os
+import re
+import sys
 import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -39,11 +41,148 @@ from quant.data.tejhq import (
     validate_stock_dataframe,
 )
 
-UPSTOX_BASE_URL = "https://api.upstox.com/v2"
+UPSTOX_V2_BASE_URL = "https://api.upstox.com/v2"
+UPSTOX_V3_BASE_URL = "https://api.upstox.com/v3"
+UPSTOX_BASE_URL = UPSTOX_V2_BASE_URL
 NSE_INSTRUMENTS_URL = "https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz"
-CandleInterval = str  # day | month | week | 1minute
+CandleInterval = str  # storage key: day | week | month | {n}minute | {n}hour
 
+# v2 historical-candle intervals. Everything else is fetched from v3.
 INTRADAY_CANDLE_INTERVALS = frozenset({"1minute", "30minute"})
+_V2_STORAGE_KEYS = frozenset({"1minute", "30minute", "day", "week", "month"})
+_PERIOD_ALIASES = {
+    "d": "day",
+    "1d": "day",
+    "daily": "day",
+    "w": "week",
+    "weekly": "week",
+    "m": "month",
+    "monthly": "month",
+    "min": "1minute",
+    "minute": "1minute",
+    "1m": "1minute",
+    "30m": "30minute",
+}
+
+
+@dataclass(frozen=True)
+class CandleSpec:
+    """One Upstox historical-candle request shape and its on-disk interval key."""
+
+    key: str
+    api_version: str  # v2 | v3
+    v2_interval: str | None
+    v3_unit: str | None
+    v3_interval: int | None
+    intraday: bool
+    max_inclusive_days: int
+    same_calendar_month: bool
+
+
+def parse_candle_period(period: str | None, *, api_version: str = "auto") -> CandleSpec:
+    """Map a period name onto Upstox v2 or v3.
+
+    ``auto`` keeps ``1minute``, ``30minute``, ``day``, ``week``, and ``month`` on v2 so
+    existing parquet and gzip caches stay valid. Every other candle (minutes 1–300,
+    hours 1–5) uses v3. Pass ``api_version='v3'`` to force the v3 URL for a legacy period
+    without changing the storage key.
+    """
+    version = (api_version or "auto").strip().lower()
+    if version not in ("auto", "v2", "v3"):
+        raise ValueError("api_version must be auto, v2, or v3")
+    unit, n = _decode_period(period)
+    key = _storage_key(unit, n)
+    use_v2 = version == "v2" or (version == "auto" and key in _V2_STORAGE_KEYS and _is_native_v2(unit, n))
+    if use_v2:
+        if key not in _V2_STORAGE_KEYS:
+            raise ValueError(
+                f"{period!r} is not a v2 interval. v2 supports 1minute, 30minute, day, week, month. "
+                "Use api_version=v3 for other candles."
+            )
+        intraday = key in INTRADAY_CANDLE_INTERVALS
+        if intraday:
+            return CandleSpec(key, "v2", key, None, None, True, UPSTOX_MINUTE_MAX_INCLUSIVE_DAYS, True)
+        if key == "day":
+            return CandleSpec(key, "v2", "day", None, None, False, UPSTOX_DAILY_MAX_INCLUSIVE_DAYS, False)
+        return CandleSpec(key, "v2", key, None, None, False, UPSTOX_MONTHLY_MAX_INCLUSIVE_DAYS, False)
+
+    _validate_v3(unit, n)
+    intraday = unit in ("minutes", "hours")
+    if unit == "minutes" and n <= 15:
+        span, same_month = UPSTOX_MINUTE_MAX_INCLUSIVE_DAYS, True
+    elif unit in ("minutes", "hours"):
+        span, same_month = 92, False
+    elif unit == "days":
+        span, same_month = 365 * 10, False
+    else:
+        span, same_month = UPSTOX_MONTHLY_MAX_INCLUSIVE_DAYS, False
+    return CandleSpec(key, "v3", None, unit, n, intraday, span, same_month)
+
+
+def historical_candle_url(instrument_key: str, spec: CandleSpec, to_d: date, from_d: date) -> str:
+    enc_key = quote(instrument_key, safe="")
+    if spec.api_version == "v3":
+        return (
+            f"{UPSTOX_V3_BASE_URL}/historical-candle/{enc_key}/"
+            f"{spec.v3_unit}/{spec.v3_interval}/{to_d.isoformat()}/{from_d.isoformat()}"
+        )
+    return (
+        f"{UPSTOX_V2_BASE_URL}/historical-candle/{enc_key}/"
+        f"{spec.v2_interval}/{to_d.isoformat()}/{from_d.isoformat()}"
+    )
+
+
+def _decode_period(period: str | None) -> tuple[str, int]:
+    raw = (period or "day").strip().lower().replace(" ", "")
+    raw = _PERIOD_ALIASES.get(raw, raw)
+    if raw in ("day", "days"):
+        return "days", 1
+    if raw in ("week", "weeks"):
+        return "weeks", 1
+    if raw in ("month", "months"):
+        return "months", 1
+    match = re.fullmatch(r"(\d+)(?:m|min|minute|minutes)", raw)
+    if match:
+        return "minutes", int(match.group(1))
+    match = re.fullmatch(r"(\d+)(?:h|hr|hour|hours)", raw)
+    if match:
+        return "hours", int(match.group(1))
+    match = re.fullmatch(r"(minutes|hours|days|weeks|months)[/:](\d+)", raw)
+    if match:
+        return match.group(1), int(match.group(2))
+    raise ValueError(
+        f"Unknown period {period!r}. Use day, week, month, "
+        "1minute–300minute, 1hour–5hour, or api_version v2/v3."
+    )
+
+
+def _storage_key(unit: str, n: int) -> str:
+    if unit == "minutes":
+        return f"{n}minute"
+    if unit == "hours":
+        return f"{n}hour"
+    return {"days": "day", "weeks": "week", "months": "month"}[unit]
+
+
+def _is_native_v2(unit: str, n: int) -> bool:
+    if unit == "minutes":
+        return n in (1, 30)
+    if unit == "hours":
+        return False
+    return n == 1
+
+
+def _validate_v3(unit: str, n: int) -> None:
+    if unit == "minutes" and 1 <= n <= 300:
+        return
+    if unit == "hours" and 1 <= n <= 5:
+        return
+    if unit in ("days", "weeks", "months") and n == 1:
+        return
+    raise ValueError(
+        f"Upstox v3 does not support {n} {unit}. "
+        "minutes are 1–300, hours are 1–5, and days/weeks/months are 1."
+    )
 
 
 class UpstoxError(RuntimeError):
@@ -157,7 +296,10 @@ def write_json_cache(path: Path, payload: Mapping[str, Any]) -> None:
 
 
 def _is_intraday_interval(interval: CandleInterval) -> bool:
-    return interval in INTRADAY_CANDLE_INTERVALS
+    try:
+        return parse_candle_period(interval).intraday
+    except ValueError:
+        return False
 
 
 def candles_to_dataframe(candles: Sequence[Sequence[Any]], symbol: str) -> pd.DataFrame:
@@ -186,6 +328,27 @@ def candles_to_dataframe(candles: Sequence[Sequence[Any]], symbol: str) -> pd.Da
     out = pd.DataFrame(rows).sort_values("date").drop_duplicates("date", keep="last")
     cols = STOCK_COLUMNS + [c for c in OPTIONAL_STOCK_COLUMNS if c in out.columns]
     return out[cols]
+
+
+def _normalize_bar_datetimes(series: pd.Series) -> pd.Series:
+    """IST wall-clock datetimes. Mixed naive and offset values stay on the same clock."""
+
+    def one(value: Any) -> pd.Timestamp:
+        if value is None or value is pd.NaT:
+            return pd.NaT
+        try:
+            if pd.isna(value):
+                return pd.NaT
+        except (TypeError, ValueError):
+            pass
+        ts = value if isinstance(value, pd.Timestamp) else pd.Timestamp(value)
+        if pd.isna(ts):
+            return pd.NaT
+        if ts.tzinfo is not None:
+            return ts.tz_convert("Asia/Kolkata").tz_localize(None)
+        return ts
+
+    return pd.to_datetime(series.map(one), errors="coerce")
 
 
 def candles_to_intraday_dataframe(candles: Sequence[Sequence[Any]], symbol: str) -> pd.DataFrame:
@@ -221,11 +384,7 @@ def candles_to_intraday_dataframe(candles: Sequence[Sequence[Any]], symbol: str)
 
 def max_inclusive_calendar_days(interval: CandleInterval) -> int:
     """Widest inclusive date span per Upstox historical-candle request."""
-    if interval in INTRADAY_CANDLE_INTERVALS:
-        return UPSTOX_MINUTE_MAX_INCLUSIVE_DAYS
-    if interval in ("month", "week"):
-        return UPSTOX_MONTHLY_MAX_INCLUSIVE_DAYS
-    return UPSTOX_DAILY_MAX_INCLUSIVE_DAYS
+    return parse_candle_period(interval).max_inclusive_days
 
 
 def _max_span_add_days(interval: CandleInterval) -> int:
@@ -267,12 +426,29 @@ def expand_fetch_window(
     else:
         from_wide = to_d - timedelta(days=max_inc - 1)
         fetch_from, fetch_to = from_wide, to_d
-    if interval in INTRADAY_CANDLE_INTERVALS:
-        # Upstox v2 1-minute/30-minute: only the calendar month ending at ``to_date``.
+    spec = parse_candle_period(interval)
+    if spec.same_calendar_month:
+        # 1–15 minute history must stay inside the calendar month of ``to_date``.
         month_start = _first_day_of_month(fetch_to)
         if fetch_from < month_start:
             fetch_from = month_start
     return fetch_from, fetch_to
+
+
+def chunks_for_spec(spec: CandleSpec, start: date, end: date) -> list[tuple[date, date]]:
+    """Split ``[start, end]`` into windows that one Upstox call for ``spec`` can return."""
+    if end < start:
+        return []
+    max_add = max(spec.max_inclusive_days - 1, 0)
+    chunks: list[tuple[date, date]] = []
+    cursor = start
+    while cursor <= end:
+        chunk_end = min(cursor + timedelta(days=max_add), end)
+        if spec.same_calendar_month:
+            chunk_end = min(chunk_end, _last_day_of_month(cursor.year, cursor.month))
+        chunks.append((cursor, chunk_end))
+        cursor = chunk_end + timedelta(days=1)
+    return chunks
 
 
 def _range_chunks(
@@ -282,19 +458,7 @@ def _range_chunks(
     interval: CandleInterval = "day",
 ) -> list[tuple[date, date]]:
     """Split [start, end] into the fewest contiguous chunks (all full width except possibly the last)."""
-    if end < start:
-        return []
-    max_add = _max_span_add_days(interval)
-    chunks: list[tuple[date, date]] = []
-    d = start
-    while d <= end:
-        chunk_end = min(d + timedelta(days=max_add), end)
-        if interval in INTRADAY_CANDLE_INTERVALS:
-            month_end = _last_day_of_month(d.year, d.month)
-            chunk_end = min(chunk_end, month_end)
-        chunks.append((d, chunk_end))
-        d = chunk_end + timedelta(days=1)
-    return chunks
+    return chunks_for_spec(parse_candle_period(interval), start, end)
 
 
 def _year_chunks(start: date, end: date) -> list[tuple[date, date]]:
@@ -315,7 +479,7 @@ def _expected_units_in_range(start: date, end: date, *, interval: CandleInterval
     """Calendar units we expect bars for in ``[start, end]`` (weekdays / month-ends / weeks)."""
     if end < start:
         return []
-    if interval == "day" or interval in INTRADAY_CANDLE_INTERVALS:
+    if interval == "day" or _is_intraday_interval(interval):
         from quant.data.tejhq import iter_weekdays
 
         return list(iter_weekdays(start, end))
@@ -465,20 +629,89 @@ def symbol_api_chunks(
     end: date,
     *,
     interval: CandleInterval = "day",
+    spec: CandleSpec | None = None,
 ) -> list[tuple[date, date]]:
-    """API date windows (max Upstox width) for units missing from ``existing``."""
-    missing = missing_symbol_calendar_units(existing, start, end, interval=interval)
+    """API date windows for units missing from ``existing``. Does not widen into cached days."""
+    spec = spec or parse_candle_period(interval)
+    missing = missing_symbol_calendar_units(existing, start, end, interval=spec.key)
     if not missing and not (existing.empty or "date" not in existing.columns):
         return []
     if existing.empty or "date" not in existing.columns:
-        return _interval_chunks(interval, start, end)
+        return chunks_for_spec(spec, start, end)
     chunks: list[tuple[date, date]] = []
-    for gap_start, gap_end in gap_ranges_from_missing_units(missing, interval=interval):
+    for gap_start, gap_end in gap_ranges_from_missing_units(missing, interval=spec.key):
         clipped_start = max(gap_start, start)
         clipped_end = min(gap_end, end)
         if clipped_start <= clipped_end:
-            chunks.extend(_interval_chunks(interval, clipped_start, clipped_end))
+            chunks.extend(chunks_for_spec(spec, clipped_start, clipped_end))
     return chunks
+
+
+def clip_windows_to_day_budget(
+    windows: Sequence[tuple[date, date]],
+    budget_days: int,
+) -> tuple[list[tuple[date, date]], list[tuple[date, date]]]:
+    """Keep a prefix of ``windows`` whose inclusive spans sum to at most ``budget_days``."""
+    if budget_days <= 0:
+        return [], list(windows)
+    kept: list[tuple[date, date]] = []
+    leftover: list[tuple[date, date]] = []
+    used = 0
+    for start, end in windows:
+        if leftover:
+            leftover.append((start, end))
+            continue
+        span = (end - start).days + 1
+        if used + span <= budget_days:
+            kept.append((start, end))
+            used += span
+            continue
+        room = budget_days - used
+        if room > 0:
+            cut = start + timedelta(days=room - 1)
+            kept.append((start, cut))
+            rest = cut + timedelta(days=1)
+            if rest <= end:
+                leftover.append((rest, end))
+        else:
+            leftover.append((start, end))
+    return kept, leftover
+
+
+def windows_to_fetch(
+    existing: pd.DataFrame,
+    start: date,
+    end: date,
+    *,
+    spec: CandleSpec,
+    refresh_cache: bool = False,
+    max_missing_days: int | None = None,
+) -> tuple[list[tuple[date, date]], list[tuple[date, date]]]:
+    """Windows to request now, and any tail left for a later call.
+
+    A normal sync requests only dates absent from ``existing``. ``refresh_cache``
+    re-requests the passed window. Either way the windows stay inside ``[start, end]``
+    and do not replace the decision to keep bars already stored outside those windows.
+    ``max_missing_days`` limits how many calendar days one call will request.
+    """
+    ranges = (
+        chunks_for_spec(spec, start, end)
+        if refresh_cache
+        else symbol_api_chunks(existing, start, end, interval=spec.key, spec=spec)
+    )
+    if max_missing_days is None:
+        return ranges, []
+    return clip_windows_to_day_budget(ranges, max_missing_days)
+
+
+def _pending_fields(leftover: Sequence[tuple[date, date]]) -> dict[str, Any]:
+    if not leftover:
+        return {}
+    return {
+        "partial": True,
+        "pending_from": leftover[0][0].isoformat(),
+        "pending_to": leftover[-1][1].isoformat(),
+    }
 
 
 def symbol_fetch_ranges(
@@ -643,9 +876,11 @@ class UpstoxClient:
         *,
         interval: CandleInterval = "day",
         refresh_cache: bool = False,
+        api_version: str = "auto",
     ) -> list[list[Any]]:
+        spec = parse_candle_period(interval, api_version=api_version)
         cache_path = candle_api_cache_path(
-            self.cache_dir, instrument_key, to_d, from_d, interval=interval
+            self.cache_dir, instrument_key, to_d, from_d, interval=spec.key
         )
         if self.use_cache and not refresh_cache:
             cached = read_json_cache(cache_path)
@@ -654,21 +889,16 @@ class UpstoxClient:
                 candles = data.get("candles", [])
                 return candles if isinstance(candles, list) else []
 
-        enc_key = quote(instrument_key, safe="")
-        url = (
-            f"{UPSTOX_BASE_URL}/historical-candle/{enc_key}/{interval}/"
-            f"{to_d.isoformat()}/{from_d.isoformat()}"
-        )
+        url = historical_candle_url(instrument_key, spec, to_d, from_d)
         resp = self._http_get(url, timeout=60.0)
         if resp.status_code == 404:
             body: dict[str, Any] = {"status": "success", "data": {"candles": []}}
         elif resp.status_code >= 400:
             detail = resp.text[:400]
-            if interval in INTRADAY_CANDLE_INTERVALS and "UDAPI1148" in detail:
+            if spec.same_calendar_month and "UDAPI1148" in detail:
                 detail += (
-                    " (Upstox v2 intraday: from_date and to_date must lie in the same "
-                    f"calendar month as to_date; use sync chunks within one month. "
-                    f"Requested {from_d}..{to_d}.)"
+                    " (Upstox intraday: from_date and to_date must lie in the same "
+                    f"calendar month as to_date. Requested {from_d}..{to_d}.)"
                 )
             raise UpstoxError(f"HTTP {resp.status_code} {url}: {detail}")
         else:
@@ -689,29 +919,48 @@ class UpstoxClient:
         refresh_cache: bool = False,
         instrument_key: str | None = None,
         history_path: Path | None = None,
+        api_version: str = "auto",
+        max_missing_days: int | None = None,
     ) -> dict[str, Any]:
-        """Cache one symbol. Pass ``instrument_key`` to skip the NSE equity map (index, future, or raw key)."""
+        """Cache one symbol. Pass ``instrument_key`` to skip the NSE equity map (index, future, or raw key).
+
+        A window already present in the parquet is returned before any instrument-map or candle HTTP.
+        When ``start``/``end`` are passed, only dates missing inside that window are requested.
+        Bars already stored, including dates outside the window and dates inside it that are
+        already present, are kept. ``max_missing_days`` caps how many new calendar days one
+        call will request; the rest is reported as ``pending_from``/``pending_to``.
+        """
+        spec = parse_candle_period(interval, api_version=api_version)
         sym = symbol.strip().upper()
-        if instrument_key:
-            inst = instrument_key.strip()
-            if not inst:
-                return {"symbol": sym, "status": "unknown_symbol", "rows": 0, "interval": interval}
-        else:
-            imap = self.load_nse_eq_map()
-            inst = imap.get(sym)
-            if not inst:
-                return {"symbol": sym, "status": "unknown_symbol", "rows": 0, "interval": interval}
-        out_path = history_path or symbol_history_path(self.cache_dir, sym, interval=interval)
+        out_path = history_path or symbol_history_path(self.cache_dir, sym, interval=spec.key)
         existing = pd.DataFrame()
-        intraday = _is_intraday_interval(interval)
-        if out_path.is_file() and not refresh_cache:
+        intraday = spec.intraday
+        if out_path.is_file():
             existing = pd.read_parquet(out_path)
             if intraday and "datetime" in existing.columns:
                 existing["datetime"] = pd.to_datetime(existing["datetime"], errors="coerce")
             if "date" in existing.columns:
                 existing["date"] = pd.to_datetime(existing["date"]).dt.date
 
-        ranges_to_fetch = symbol_api_chunks(existing, start, end, interval=interval)
+        ranges_to_fetch, leftover = windows_to_fetch(
+            existing,
+            start,
+            end,
+            spec=spec,
+            refresh_cache=refresh_cache,
+            max_missing_days=max_missing_days,
+        )
+        if not ranges_to_fetch and leftover:
+            return {
+                "symbol": sym,
+                "status": "partial",
+                "rows": len(existing),
+                "path": str(out_path),
+                "api_calls": 0,
+                "interval": spec.key,
+                "api_version": spec.api_version,
+                **_pending_fields(leftover),
+            }
         if not ranges_to_fetch and not existing.empty:
             return {
                 "symbol": sym,
@@ -719,8 +968,18 @@ class UpstoxClient:
                 "rows": len(existing),
                 "path": str(out_path),
                 "api_calls": 0,
-                "interval": interval,
+                "interval": spec.key,
+                "api_version": spec.api_version,
             }
+        if instrument_key:
+            inst = instrument_key.strip()
+            if not inst:
+                return {"symbol": sym, "status": "unknown_symbol", "rows": 0, "interval": spec.key}
+        else:
+            imap = self.load_nse_eq_map()
+            inst = imap.get(sym)
+            if not inst:
+                return {"symbol": sym, "status": "unknown_symbol", "rows": 0, "interval": spec.key}
 
         frames = [existing] if not existing.empty else []
         api_calls = 0
@@ -728,15 +987,20 @@ class UpstoxClient:
         for i, (a, b) in enumerate(ranges_to_fetch, 1):
             if intraday and n_fetch > 1:
                 print(f"  [{i}/{n_fetch}] gap {a} .. {b}", file=sys.stderr, flush=True)
-            fetch_from, fetch_to = expand_fetch_window(a, b, interval=interval)
+            fetch_from, fetch_to = a, b
             if not refresh_cache and read_json_cache(
                 candle_api_cache_path(
-                    self.cache_dir, inst, fetch_to, fetch_from, interval=interval
+                    self.cache_dir, inst, fetch_to, fetch_from, interval=spec.key
                 )
             ) is None:
                 api_calls += 1
             candles = self.fetch_candles(
-                inst, fetch_from, fetch_to, interval=interval, refresh_cache=refresh_cache
+                inst,
+                fetch_from,
+                fetch_to,
+                interval=spec.key,
+                refresh_cache=refresh_cache,
+                api_version=spec.api_version,
             )
             chunk = (
                 candles_to_intraday_dataframe(candles, sym)
@@ -747,11 +1011,20 @@ class UpstoxClient:
                 frames.append(chunk)
 
         if not frames:
-            return {"symbol": sym, "status": "no_rows", "rows": 0, "path": str(out_path)}
+            return {
+                "symbol": sym,
+                "status": "partial" if leftover else "no_rows",
+                "rows": 0,
+                "path": str(out_path),
+                "api_calls": api_calls,
+                "interval": spec.key,
+                "api_version": spec.api_version,
+                **_pending_fields(leftover),
+            }
 
         merged = pd.concat(frames, ignore_index=True)
         if intraday:
-            merged["datetime"] = pd.to_datetime(merged["datetime"], errors="coerce")
+            merged["datetime"] = _normalize_bar_datetimes(merged["datetime"])
             merged["date"] = pd.to_datetime(merged["date"]).dt.date
             merged = merged.dropna(subset=["datetime"]).sort_values("datetime")
             merged = merged.drop_duplicates("datetime", keep="last")
@@ -762,13 +1035,15 @@ class UpstoxClient:
         pq.write_table(pa.Table.from_pandas(merged, preserve_index=False), out_path, compression="snappy")
         return {
             "symbol": sym,
-            "status": "updated",
+            "status": "partial" if leftover else "updated",
             "rows": len(merged),
             "path": str(out_path),
             "first": str(merged["datetime"].min() if intraday else merged["date"].min()),
             "last": str(merged["datetime"].max() if intraday else merged["date"].max()),
             "api_calls": api_calls,
-            "interval": interval,
+            "interval": spec.key,
+            "api_version": spec.api_version,
+            **_pending_fields(leftover),
         }
 
     def materialize_day(self, parquet_root: Path, day: date, *, overwrite: bool = False) -> dict[str, Any]:

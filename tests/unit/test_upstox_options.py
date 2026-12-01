@@ -7,7 +7,9 @@ from datetime import date
 
 import pytest
 
-from quant.data.upstox import write_json_cache
+import pandas as pd
+
+from quant.data.upstox import UpstoxClient, write_json_cache
 from quant.data.upstox_options import (
     OptionContract,
     candles_to_option_dataframe,
@@ -19,6 +21,7 @@ from quant.data.upstox_options import (
     option_history_path,
     parse_expiry,
     read_live_option_map,
+    sync_option_contract,
     _serialize_contracts,
 )
 
@@ -172,3 +175,51 @@ def test_option_history_path_uses_fo_subdir(tmp_path):
     assert path.name == "NIFTY_20400_PE_17_APR_25.parquet"
     minute = option_history_path(tmp_path, "RELIANCE24DEC2500CE", interval="1minute")
     assert minute.parent.name == "nse_fo_opt_1minute"
+
+
+def test_option_date_range_fetches_the_gap_and_keeps_other_days(tmp_path, monkeypatch):
+    contract = OptionContract(
+        trading_symbol="RELIANCE24DEC2500CE",
+        cache_symbol="RELIANCE24DEC2500CE",
+        instrument_key="NSE_FO|1",
+        underlying="RELIANCE",
+        underlying_key="NSE_EQ|X",
+        expiry=date(2024, 12, 26),
+        strike=2500.0,
+        option_type="CE",
+        lot_size=250,
+        weekly=False,
+        expired=False,
+    )
+    path = option_history_path(tmp_path, contract.cache_symbol)
+    path.parent.mkdir(parents=True)
+    pd.DataFrame(
+        [
+            {
+                "date": day,
+                "symbol": contract.cache_symbol,
+                "open": 1.0,
+                "high": 1.0,
+                "low": 1.0,
+                "close": 1.0,
+                "volume": 1.0,
+                "oi": 1.0,
+                "series": "OPT",
+            }
+            for day in (date(2024, 1, 2), date(2024, 6, 3))
+        ]
+    ).to_parquet(path)
+    calls: list[tuple[date, date]] = []
+
+    def fetch(_client, _key, from_d, to_d, **_kwargs):
+        calls.append((from_d, to_d))
+        return [[f"{from_d.isoformat()}T00:00:00+05:30", 1, 1, 1, 1, 1, 0]]
+
+    monkeypatch.setattr("quant.data.upstox_options.fetch_option_candles", fetch)
+    client = UpstoxClient(access_token="token", cache_dir=tmp_path, use_cache=True)
+    result = sync_option_contract(client, contract, date(2024, 1, 2), date(2024, 1, 3))
+    assert calls == [(date(2024, 1, 3), date(2024, 1, 3))]
+    assert result["status"] == "updated"
+    saved = pd.read_parquet(path)
+    saved_days = set(pd.to_datetime(saved["date"]).dt.date)
+    assert saved_days == {date(2024, 1, 2), date(2024, 1, 3), date(2024, 6, 3)}

@@ -76,7 +76,8 @@ server = MCPServer(
         "Daily: list_daily_stocks + get_daily_ohlcv. "
         "1-minute: list_minute_stocks + get_minute_ohlcv. "
         "Any instrument: sync_market_data or get_ohlcv(symbol, period, date_start, date_end). "
-        "period is day, week, month, 1minute, or 30minute. "
+        "period is day, week, month, 1minute–300minute, or 1hour–5hour. "
+        "api_version is auto (v2 for 1minute/30minute/day/week/month, v3 otherwise), v2, or v3. "
         "instrument is auto, equity, option, index, or instrument (with instrument_key). "
         "Read tools fetch from Upstox when the cache does not cover the request (fetch_if_missing=true). "
         "Options: list_option_underlyings, list_options, get_option_ohlcv. "
@@ -251,8 +252,9 @@ def list_minute_stocks() -> dict:
 @server.tool(
     title="Get 1-minute OHLCV",
     description=(
-        "1-minute candles for one NSE symbol. Fetches from Upstox when the cache does not cover "
-        "the request (fetch_if_missing). 1-minute sync is capped at 120 days."
+        "1-minute candles for one NSE symbol. Fetches from Upstox only for dates in the "
+        "requested window that are not already cached. One call requests at most 120 missing "
+        "days; cached bars in that window are kept and returned."
     ),
 )
 def get_minute_ohlcv(
@@ -285,7 +287,10 @@ def get_minute_ohlcv(
     title="Sync market data",
     description=(
         "Fetch OHLCV for one stock, index, option, or Upstox instrument key and one period "
-        "(day, week, month, 1minute, 30minute) when it is not already cached. "
+        "(day, week, month, 1–300 minute, 1–5 hour) when it is not already cached. "
+        "api_version: auto (default), v2, or v3. auto uses Upstox v2 for 1minute, 30minute, day, week, "
+        "and month, and v3 for every other candle. A date range fetches only dates missing "
+        "inside that window and keeps bars already stored, including dates outside the window. "
         "instrument: auto (default), equity, option, index, or instrument. "
         "Pass instrument_key (for example NSE_INDEX|Nifty 50 or NSE_EQ|INE...) for any Upstox instrument. "
         "Returns a summary. Set include_bars to also return candles."
@@ -298,6 +303,7 @@ def sync_market_data(
     date_end: str | None = None,
     instrument: str = "auto",
     instrument_key: str | None = None,
+    api_version: str = "auto",
     refresh: bool = False,
     include_bars: bool = False,
     limit: int | None = None,
@@ -312,6 +318,7 @@ def sync_market_data(
         refresh=refresh,
         include_bars=include_bars,
         limit=limit,
+        api_version=api_version,
     )
     if include_bars:
         bars = result.get("bars") or []
@@ -326,7 +333,9 @@ def sync_market_data(
     title="Get OHLCV",
     description=(
         "Candles for any NSE stock, index (NIFTY, BANKNIFTY, ...), option contract, or instrument_key. "
-        "period: day, week, month, 1minute, 30minute. Syncs from Upstox when the window is not cached."
+        "period: day, week, month, 1–300 minute, or 1–5 hour. "
+        "api_version auto uses v2 for the legacy intervals and v3 otherwise. "
+        "Syncs from Upstox only for days that are not already cached."
     ),
 )
 def get_ohlcv(
@@ -336,6 +345,7 @@ def get_ohlcv(
     date_end: str | None = None,
     instrument: str = "auto",
     instrument_key: str | None = None,
+    api_version: str = "auto",
     limit: int | None = 500,
     refresh: bool = False,
 ) -> dict:
@@ -346,6 +356,7 @@ def get_ohlcv(
         date_end=date_end,
         instrument=instrument,
         instrument_key=instrument_key,
+        api_version=api_version,
         refresh=refresh,
         include_bars=True,
         limit=limit,
@@ -353,12 +364,11 @@ def get_ohlcv(
 
 
 def _option_interval(raw: str | None) -> str:
-    value = (raw or "day").strip().lower()
-    if value in ("minute", "1minute", "1m", "m1"):
-        return "1minute"
-    if value in ("30minute", "30m"):
-        return "30minute"
-    return "day"
+    from quant.data.on_demand import normalize_period
+
+    if raw is None or str(raw).strip() == "":
+        return "day"
+    return normalize_period(raw)
 
 
 def _parse_optional_float(raw: str | None) -> float | None:
@@ -735,6 +745,7 @@ async def http_sync(request: Request) -> Response:
         date_end=q.get("end"),
         refresh=_parse_optional_bool(q.get("refresh")) or False,
         include_bars=False,
+        api_version=q.get("api_version") or q.get("api") or "auto",
     )
     code = 200
     if result.get("status") == "bad_request":
@@ -763,6 +774,7 @@ async def http_ohlcv(request: Request) -> Response:
         refresh=_parse_optional_bool(q.get("refresh")) or False,
         include_bars=True,
         limit=limit if limit is not None else 500,
+        api_version=q.get("api_version") or q.get("api") or "auto",
     )
     bars = result.get("bars") or []
     public = sync_public(result) or {}
@@ -790,7 +802,10 @@ async def http_daily_bars(request: Request) -> Response:
 
 @server.custom_route("/api/option-underlyings", methods=["GET"], include_in_schema=True)
 async def http_option_underlyings(request: Request) -> Response:
-    iv = _option_interval(request.query_params.get("interval"))
+    try:
+        iv = _option_interval(request.query_params.get("interval"))
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
     rows = option_underlying_rows(interval=iv)
     return JSONResponse(
         {
@@ -805,7 +820,10 @@ async def http_option_underlyings(request: Request) -> Response:
 @server.custom_route("/api/options", methods=["GET"], include_in_schema=True)
 async def http_list_options(request: Request) -> Response:
     q = request.query_params
-    iv = _option_interval(q.get("interval"))
+    try:
+        iv = _option_interval(q.get("interval"))
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
     cached_only = True
     if q.get("cached_only") is not None:
         cached_only = str(q.get("cached_only")).strip().lower() not in ("0", "false", "no", "off")
@@ -852,7 +870,10 @@ async def http_list_options(request: Request) -> Response:
 async def http_option_bars(request: Request) -> Response:
     symbol = request.path_params["symbol"]
     q = request.query_params
-    iv = _option_interval(q.get("interval"))
+    try:
+        iv = _option_interval(q.get("interval"))
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
     sym = symbol.strip().upper()
     try:
         limit = _query_limit(q)

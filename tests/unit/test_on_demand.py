@@ -36,13 +36,22 @@ def test_cache_covers_request_only_without_bounds(tmp_path):
     assert cache_covers_request(path, "2024-01-01", None) is False
 
 
-def test_rejects_oversized_minute_window():
-    calls: list[object] = []
+def test_long_minute_range_is_not_rejected():
+    calls: list[dict] = []
 
     class Fake:
-        def sync_symbol(self, *args, **kwargs):
-            calls.append(args)
-            return {}
+        def sync_symbol(self, symbol, start, end, **kwargs):
+            calls.append({"symbol": symbol, "start": start, "end": end, **kwargs})
+            return {
+                "symbol": symbol,
+                "status": "partial",
+                "rows": 1,
+                "api_calls": 1,
+                "interval": "1minute",
+                "partial": True,
+                "pending_from": "2020-05-01",
+                "pending_to": "2024-01-01",
+            }
 
     out = ensure_market_data(
         symbol="RELIANCE",
@@ -51,8 +60,11 @@ def test_rejects_oversized_minute_window():
         date_end="2024-01-01",
         client=Fake(),
     )
-    assert out["status"] == "bad_request"
-    assert calls == []
+    assert out["status"] == "partial"
+    assert out["pending_from"] == "2020-05-01"
+    assert calls[0]["start"] == date(2020, 1, 1)
+    assert calls[0]["end"] == date(2024, 1, 1)
+    assert calls[0]["max_missing_days"] == 120
 
 
 def test_equity_sync_uses_requested_window():

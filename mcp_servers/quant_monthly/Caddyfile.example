@@ -8,7 +8,7 @@
 # 5. sudo systemctl reload caddy
 #
 # ChatGPT plugin URL: https://mcp.YOURDOMAIN.com/mcp
-# Authentication: No authentication (or add Caddy basic_auth / OAuth later)
+# Authentication: bearer token QUANT_MCP_TOKEN (Authorization: Bearer …, or X-API-Key)
 
 mcp.YOURDOMAIN.com {
 	reverse_proxy 127.0.0.1:8765

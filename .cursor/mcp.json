@@ -1,7 +1,10 @@
 {
   "mcpServers": {
     "quant-monthly": {
-      "url": "https://mcp.marketsenseanalytics.com/mcp"
+      "url": "https://mcp.marketsenseanalytics.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${env:QUANT_MCP_TOKEN}"
+      }
     },
     "quant-monthly-local": {
       "command": "${workspaceFolder}/.venv/bin/python",

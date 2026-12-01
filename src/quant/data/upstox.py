@@ -237,6 +237,20 @@ def _first_day_of_month(d: date) -> date:
     return date(d.year, d.month, 1)
 
 
+def calendar_year_range(year: int, *, through: date | None = None) -> tuple[date, date]:
+    """Inclusive calendar-year bounds, capped at ``through`` (default: today) for the current year."""
+    if year < 1990 or year > 2100:
+        raise ValueError(f"year out of range: {year}")
+    start = date(year, 1, 1)
+    end = date(year, 12, 31)
+    cap = through or date.today()
+    if year > cap.year:
+        raise ValueError(f"year {year} is in the future")
+    if year == cap.year:
+        end = min(end, cap)
+    return start, end
+
+
 def expand_fetch_window(
     from_d: date,
     to_d: date,
@@ -673,13 +687,21 @@ class UpstoxClient:
         *,
         interval: CandleInterval = "day",
         refresh_cache: bool = False,
+        instrument_key: str | None = None,
+        history_path: Path | None = None,
     ) -> dict[str, Any]:
+        """Cache one symbol. Pass ``instrument_key`` to skip the NSE equity map (index, future, or raw key)."""
         sym = symbol.strip().upper()
-        imap = self.load_nse_eq_map()
-        inst = imap.get(sym)
-        if not inst:
-            return {"symbol": sym, "status": "unknown_symbol", "rows": 0, "interval": interval}
-        out_path = symbol_history_path(self.cache_dir, sym, interval=interval)
+        if instrument_key:
+            inst = instrument_key.strip()
+            if not inst:
+                return {"symbol": sym, "status": "unknown_symbol", "rows": 0, "interval": interval}
+        else:
+            imap = self.load_nse_eq_map()
+            inst = imap.get(sym)
+            if not inst:
+                return {"symbol": sym, "status": "unknown_symbol", "rows": 0, "interval": interval}
+        out_path = history_path or symbol_history_path(self.cache_dir, sym, interval=interval)
         existing = pd.DataFrame()
         intraday = _is_intraday_interval(interval)
         if out_path.is_file() and not refresh_cache:
@@ -702,7 +724,10 @@ class UpstoxClient:
 
         frames = [existing] if not existing.empty else []
         api_calls = 0
-        for a, b in ranges_to_fetch:
+        n_fetch = len(ranges_to_fetch)
+        for i, (a, b) in enumerate(ranges_to_fetch, 1):
+            if intraday and n_fetch > 1:
+                print(f"  [{i}/{n_fetch}] gap {a} .. {b}", file=sys.stderr, flush=True)
             fetch_from, fetch_to = expand_fetch_window(a, b, interval=interval)
             if not refresh_cache and read_json_cache(
                 candle_api_cache_path(

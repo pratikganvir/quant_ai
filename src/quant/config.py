@@ -78,6 +78,9 @@ UPSTOX_MINUTE_MAX_INCLUSIVE_DAYS = int(os.getenv("UPSTOX_MINUTE_MAX_INCLUSIVE_DA
 # Preferred daily sync: upstox | tejhq (scripts only; both write nse_cm_*.parquet)
 DATA_SYNC_SOURCE = os.getenv("QUANT_DATA_SYNC_SOURCE", "upstox").lower()
 
+# Shared bearer token for the HTTP/SSE MCP server and its REST routes.
+QUANT_MCP_TOKEN = os.getenv("QUANT_MCP_TOKEN", "").strip() or None
+
 INDEX_DATA_DIR = DATA_DIR / "indices"
 
 NIFTY50_PATH = INDEX_DATA_DIR / "nifty50" / "NIFTY50.parquet"

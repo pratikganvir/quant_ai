@@ -60,7 +60,7 @@ python -m mcp_servers.quant_monthly --http 8765 --host 127.0.0.1
    https://mcp.yourdomain.com/mcp
    ```
 
-   Auth: **No authentication**.
+   Auth: **Access token / API key**. Header `Authorization: Bearer <QUANT_MCP_TOKEN>` (same value as on the VM).
 
 ---
 

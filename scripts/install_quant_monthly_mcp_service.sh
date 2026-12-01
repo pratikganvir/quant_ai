@@ -5,6 +5,7 @@
 #   cd /path/to/quant
 #   sudo ./scripts/install_quant_monthly_mcp_service.sh
 #
+# Requires QUANT_MCP_TOKEN in the repo .env (the unit loads that file).
 # Optional env overrides:
 #   QUANT_USER=pratik QUANT_PORT=8765 QUANT_BIND=127.0.0.1 QUANT_DATA_DIR=/home/pratik/data/quant_ai
 
@@ -34,6 +35,13 @@ if ! id "${TARGET_USER}" &>/dev/null; then
   exit 1
 fi
 
+if [[ -f "${PROJECT_ROOT}/.env" ]] && grep -qE '^QUANT_MCP_TOKEN=.+' "${PROJECT_ROOT}/.env"; then
+  :
+else
+  echo "Set QUANT_MCP_TOKEN in ${PROJECT_ROOT}/.env before installing (HTTP MCP refuses to start without it)." >&2
+  exit 1
+fi
+
 "${VENV_DIR}/bin/pip" install -q -r "${PROJECT_ROOT}/requirements-mcp.txt" 2>/dev/null || true
 
 cat > "/etc/systemd/system/${SERVICE_NAME}.service" <<EOF
@@ -47,6 +55,7 @@ Type=simple
 User=${TARGET_USER}
 Group=${TARGET_USER}
 WorkingDirectory=${PROJECT_ROOT}
+EnvironmentFile=-${PROJECT_ROOT}/.env
 Environment=PATH=${VENV_DIR}/bin:/usr/bin
 Environment=VIRTUAL_ENV=${VENV_DIR}
 Environment=PYTHONPATH=${PROJECT_ROOT}/src

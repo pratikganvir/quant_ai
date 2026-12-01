@@ -47,28 +47,39 @@ from quant.data.monthly_cache import (
     list_monthly_stock_coverage,
     monthly_symbols_dir,
 )
+from quant.data.options_cache import (
+    coverage_as_dicts as option_coverage_as_dicts,
+    get_option_bars,
+    list_option_coverage,
+    list_option_underlyings as option_underlying_rows,
+)
 from quant.data.upstox_fundamentals import FUNDAMENTAL_RESOURCES, fundamentals_root
+from quant.data.upstox_options import option_symbols_dir
 
 server = MCPServer(
     "quant-monthly",
     title="Quant NSE OHLCV Cache",
     description=(
-        "Cached Upstox monthly (nse_month/), daily (nse/), and 1-minute (nse_1minute/) OHLCV under QUANT_DATA_DIR/raw/upstox/symbols/."
+        "Cached Upstox monthly (nse_month/), daily (nse/), 1-minute (nse_1minute/), "
+        "and NSE F&O options (nse_fo_opt/) OHLCV under QUANT_DATA_DIR/raw/upstox/symbols/."
     ),
     instructions=(
         "Monthly: list_available_stocks + get_monthly_ohlcv. "
         "Daily: list_daily_stocks + get_daily_ohlcv. "
         "1-minute: list_minute_stocks + get_minute_ohlcv (populate via scripts/sync_upstox_nse_minute.py). "
+        "Options: list_option_underlyings, list_options, get_option_ohlcv "
+        "(populate via scripts/sync_upstox_nse_options.py). "
         "Fundamentals: list_fundamentals_stocks + get_fundamentals (cache from sync_upstox_fundamentals). "
         "Key ratios: list_key_ratios_stocks + get_key_ratios. "
         "Share holdings: list_share_holdings_stocks + get_share_holdings. "
         "REST: GET /api/stocks?interval=monthly|daily|minute, /api/monthly/{symbol}, /api/daily/{symbol}, "
         "/api/minute/{symbol}, "
+        "/api/option-underlyings, /api/options, /api/options/{symbol}, "
         "/api/fundamentals/stocks, /api/fundamentals/{symbol}/{resource}, "
         "/api/key-ratios/stocks, /api/key-ratios/{symbol}, "
         "/api/share-holdings/stocks, /api/share-holdings/{symbol}."
     ),
-    version="1.3.0",
+    version="1.4.0",
 )
 
 
@@ -154,6 +165,142 @@ def get_minute_ohlcv(
     sym = symbol.strip().upper()
     bars = get_minute_bars(sym, date_start=date_start, date_end=date_end, limit=limit)
     return {"symbol": sym, "count": len(bars), "bars": bars}
+
+
+def _option_interval(raw: str | None) -> str:
+    value = (raw or "day").strip().lower()
+    if value in ("minute", "1minute", "1m", "m1"):
+        return "1minute"
+    if value in ("30minute", "30m"):
+        return "30minute"
+    return "day"
+
+
+def _parse_optional_float(raw: str | None) -> float | None:
+    if raw is None or str(raw).strip() == "":
+        return None
+    return float(raw)
+
+
+def _parse_optional_bool(raw: str | None) -> bool | None:
+    if raw is None or str(raw).strip() == "":
+        return None
+    return str(raw).strip().lower() in ("1", "true", "yes", "on")
+
+
+def _contract_meta(contract) -> dict:
+    if contract is None:
+        return {}
+    return {
+        "trading_symbol": contract.trading_symbol,
+        "underlying": contract.underlying,
+        "expiry": contract.expiry.isoformat(),
+        "strike": contract.strike,
+        "option_type": contract.option_type,
+        "weekly": contract.weekly,
+        "expired": contract.expired,
+        "lot_size": contract.lot_size,
+        "instrument_key": contract.instrument_key,
+    }
+
+
+@server.tool(
+    title="List option underlyings",
+    description="Underlyings with cached NSE F&O option contracts (NIFTY, RELIANCE, …).",
+)
+def list_option_underlyings(interval: str = "day") -> dict:
+    iv = _option_interval(interval)
+    rows = option_underlying_rows(interval=iv)
+    return {
+        "cache_dir": str(option_symbols_dir(interval=iv)),
+        "interval": iv,
+        "count": len(rows),
+        "underlyings": rows,
+    }
+
+
+@server.tool(
+    title="List option contracts",
+    description=(
+        "Cached NSE F&O option contracts. Filter by underlying, expiry (YYYY-MM-DD), "
+        "option_type (CE/PE), strike, prefix. Populate via scripts/sync_upstox_nse_options.py."
+    ),
+)
+def list_options(
+    underlying: str | None = None,
+    expiry: str | None = None,
+    option_type: str | None = None,
+    prefix: str | None = None,
+    strike: float | None = None,
+    strike_min: float | None = None,
+    strike_max: float | None = None,
+    weekly: bool | None = None,
+    interval: str = "day",
+    cached_only: bool = True,
+    limit: int | None = 500,
+) -> dict:
+    iv = _option_interval(interval)
+    rows = list_option_coverage(
+        interval=iv,
+        underlying=underlying,
+        expiry=expiry,
+        option_type=option_type,
+        prefix=prefix,
+        strike=strike,
+        strike_min=strike_min,
+        strike_max=strike_max,
+        weekly=weekly,
+        cached_only=cached_only,
+    )
+    total = len(rows)
+    truncated = False
+    if limit is not None and limit > 0 and total > limit:
+        rows = rows[: int(limit)]
+        truncated = True
+    return {
+        "cache_dir": str(option_symbols_dir(interval=iv)),
+        "interval": iv,
+        "count": len(rows),
+        "total": total,
+        "truncated": truncated,
+        "options": option_coverage_as_dicts(rows),
+    }
+
+
+@server.tool(
+    title="Get option OHLCV",
+    description=(
+        "Return cached NSE F&O option candles for one contract (trading symbol or cache id). "
+        "Includes volume and open interest."
+    ),
+)
+def get_option_ohlcv(
+    symbol: str,
+    date_start: str | None = None,
+    date_end: str | None = None,
+    limit: int | None = 500,
+    interval: str = "day",
+) -> dict:
+    iv = _option_interval(interval)
+    try:
+        bars, contract = get_option_bars(
+            symbol,
+            date_start=date_start,
+            date_end=date_end,
+            limit=limit,
+            interval=iv,
+        )
+    except FileNotFoundError as exc:
+        return {"symbol": symbol.strip().upper(), "error": str(exc), "status": "missing"}
+    payload = {
+        "symbol": (contract.cache_symbol if contract else symbol.strip().upper()),
+        "count": len(bars),
+        "interval": iv,
+        "bars": bars,
+        "status": "ok",
+    }
+    payload.update(_contract_meta(contract))
+    return payload
 
 
 @server.tool(
@@ -293,6 +440,7 @@ async def health(_: Request) -> Response:
             "monthly_cache_dir": str(monthly_symbols_dir()),
             "daily_cache_dir": str(daily_symbols_dir()),
             "minute_cache_dir": str(minute_symbols_dir()),
+            "options_cache_dir": str(option_symbols_dir()),
             "fundamentals_cache_dir": str(fundamentals_root()),
         }
     )
@@ -360,6 +508,93 @@ async def http_daily_bars(request: Request) -> Response:
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     return JSONResponse({"symbol": symbol.strip().upper(), "count": len(bars), "bars": bars})
+
+
+@server.custom_route("/api/option-underlyings", methods=["GET"], include_in_schema=True)
+async def http_option_underlyings(request: Request) -> Response:
+    iv = _option_interval(request.query_params.get("interval"))
+    rows = option_underlying_rows(interval=iv)
+    return JSONResponse(
+        {
+            "interval": iv,
+            "cache_dir": str(option_symbols_dir(interval=iv)),
+            "count": len(rows),
+            "underlyings": rows,
+        }
+    )
+
+
+@server.custom_route("/api/options", methods=["GET"], include_in_schema=True)
+async def http_list_options(request: Request) -> Response:
+    q = request.query_params
+    iv = _option_interval(q.get("interval"))
+    cached_only = True
+    if q.get("cached_only") is not None:
+        cached_only = str(q.get("cached_only")).strip().lower() not in ("0", "false", "no", "off")
+    weekly = _parse_optional_bool(q.get("weekly"))
+    try:
+        rows = list_option_coverage(
+            interval=iv,
+            underlying=(q.get("underlying") or None),
+            expiry=(q.get("expiry") or None),
+            option_type=(q.get("option_type") or q.get("type") or None),
+            prefix=(q.get("prefix") or None),
+            strike=_parse_optional_float(q.get("strike")),
+            strike_min=_parse_optional_float(q.get("strike_min")),
+            strike_max=_parse_optional_float(q.get("strike_max")),
+            weekly=weekly,
+            cached_only=cached_only,
+        )
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    total = len(rows)
+    limit_raw = q.get("limit")
+    truncated = False
+    if limit_raw:
+        try:
+            limit = int(limit_raw)
+        except ValueError:
+            return JSONResponse({"error": "limit must be an integer"}, status_code=400)
+        if limit > 0 and total > limit:
+            rows = rows[:limit]
+            truncated = True
+    return JSONResponse(
+        {
+            "interval": iv,
+            "cache_dir": str(option_symbols_dir(interval=iv)),
+            "count": len(rows),
+            "total": total,
+            "truncated": truncated,
+            "options": option_coverage_as_dicts(rows),
+        }
+    )
+
+
+@server.custom_route("/api/options/{symbol}", methods=["GET"], include_in_schema=True)
+async def http_option_bars(request: Request) -> Response:
+    symbol = request.path_params["symbol"]
+    q = request.query_params
+    iv = _option_interval(q.get("interval"))
+    try:
+        bars, contract = get_option_bars(
+            symbol,
+            date_start=q.get("start"),
+            date_end=q.get("end"),
+            limit=int(q["limit"]) if q.get("limit") else None,
+            interval=iv,
+        )
+    except FileNotFoundError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=404)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    payload = {
+        "symbol": contract.cache_symbol if contract else symbol.strip().upper(),
+        "count": len(bars),
+        "interval": iv,
+        "bars": bars,
+    }
+    payload.update(_contract_meta(contract))
+    return JSONResponse(payload)
 
 
 @server.custom_route("/api/minute/{symbol}", methods=["GET"], include_in_schema=True)
@@ -520,6 +755,7 @@ async def _main() -> None:
     print(f"monthly_symbols={monthly_symbols_dir()}", file=sys.stderr)
     print(f"daily_symbols={daily_symbols_dir()}", file=sys.stderr)
     print(f"minute_symbols={minute_symbols_dir()}", file=sys.stderr)
+    print(f"options_symbols={option_symbols_dir()}", file=sys.stderr)
     print(f"fundamentals={fundamentals_root()}", file=sys.stderr)
     if args.stdio:
         await server.run_stdio_async()

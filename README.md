@@ -35,7 +35,9 @@ Put your Upstox **access token** in `.env` as `UPSTOX_ACCESS_TOKEN` or `UPSTOX_A
 |-------|------|---------|
 | Daily Parquet | `parquet/YYYY/nse_cm_YYYYMMDD.parquet` | Same layout as before; notebooks unchanged |
 | NSE instruments | `raw/upstox/instruments/nse_eq_map.json.gz` | `trading_symbol` → `instrument_key` |
+| NSE FO options | `raw/upstox/instruments/nse_fo_opt_map.json.gz` | Option contract metadata |
 | Per-symbol history | `raw/upstox/symbols/nse/{SYMBOL}.parquet` | Full daily OHLCV for one symbol |
+| Per-option history | `raw/upstox/symbols/nse_fo_opt/{CONTRACT}.parquet` | Option daily OHLCV + OI |
 | Fundamentals | `raw/upstox/fundamentals/{SYMBOL}/{resource}.json.gz` | Profile, ratios, statements (MCP reads cache only) |
 | API response cache | `raw/upstox/api/day/*.json.gz` | Historical candle JSON (365d chunks) |
 | Manifest | `metadata/upstox_symbol_manifest.csv` | Last sync per symbol |
@@ -100,10 +102,32 @@ Daily bars use the **same** MCP as monthly (`quant_monthly` on port **8765**): `
 **1-minute** (Upstox v2, ~6 months lookback, 30 calendar days per API request):
 
 ```bash
+# Full calendar year (~12 API calls, one per month — minimum for Upstox v2)
+PYTHONPATH=src python scripts/sync_upstox_nse_minute.py --symbol RELIANCE --year 2025 --verbose
+
+# Arbitrary range
 PYTHONPATH=src python scripts/sync_upstox_nse_minute.py --symbol RELIANCE --start 2025-11-01 --end 2025-11-30
 ```
 
 MCP / REST: `GET /api/minute/{symbol}?start=&end=` and tools `list_minute_stocks` / `get_minute_ohlcv`. Cache: `raw/upstox/symbols/nse_1minute/{SYMBOL}.parquet`.
+
+**NSE F&O options** (live contracts from the instruments dump; expired history needs **Upstox Plus**, ~6 months of past expiries):
+
+```bash
+# Currently listed RELIANCE option chain (daily OHLCV + OI)
+PYTHONPATH=src python scripts/sync_upstox_nse_options.py --underlying RELIANCE --start 2025-06-01
+
+# One contract
+PYTHONPATH=src python scripts/sync_upstox_nse_options.py --symbol RELIANCE24DEC2500CE --start 2025-06-01
+
+# Nifty CE around a strike / expiry
+PYTHONPATH=src python scripts/sync_upstox_nse_options.py --underlying NIFTY --expiry 2025-12-24 --option-type CE --strike-min 24000 --strike-max 25000
+
+# Expired contracts (Plus). Preview first:
+PYTHONPATH=src python scripts/sync_upstox_nse_options.py --underlying NIFTY --expired --plan-only
+```
+
+MCP / REST: `GET /api/options?underlying=NIFTY`, `GET /api/options/{symbol}`, `GET /api/option-underlyings`; tools `list_options` / `get_option_ohlcv` / `list_option_underlyings`. Cache: `raw/upstox/symbols/nse_fo_opt/{CONTRACT}.parquet`.
 
 Set `QUANT_DATA_SYNC_SOURCE=tejhq` if you still want TejHQ scripts by default on the VM.
 

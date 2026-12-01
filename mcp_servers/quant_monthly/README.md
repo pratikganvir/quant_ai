@@ -1,6 +1,6 @@
 # Quant OHLCV cache — MCP + REST
 
-Serves **local** Upstox **monthly** (`nse_month/`), **daily** (`nse/`), **1-minute** (`nse_1minute/`) OHLCV, and **fundamentals** (`fundamentals/{SYMBOL}/`) JSON (no Upstox API on read). One process, one port.
+Serves **local** Upstox **monthly** (`nse_month/`), **daily** (`nse/`), **1-minute** (`nse_1minute/`), **NSE F&O options** (`nse_fo_opt/`) OHLCV, and **fundamentals** (`fundamentals/{SYMBOL}/`) JSON (no Upstox API on read). One process, one port.
 
 ## Install
 
@@ -32,11 +32,14 @@ Overrides: `QUANT_USER`, `QUANT_DATA_DIR`, `QUANT_PORT`, `QUANT_BIND` (see scrip
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/health` | Liveness + monthly/daily/minute/fundamentals cache dirs |
+| GET | `/health` | Liveness + monthly/daily/minute/options/fundamentals cache dirs |
 | GET | `/api/stocks` | Inventory (`?prefix=REL`, `?interval=daily|minute` default monthly) |
 | GET | `/api/monthly/{symbol}` | Monthly bars (`?start=&end=&limit=120`) |
 | GET | `/api/daily/{symbol}` | Daily bars (`?start=&end=&limit=500`) |
 | GET | `/api/minute/{symbol}` | 1-minute bars (`?start=&end=&limit=5000`) |
+| GET | `/api/option-underlyings` | Underlyings with option cache (`?interval=day` or `1minute`) |
+| GET | `/api/options` | Option contracts (`?underlying=NIFTY&expiry=&option_type=CE&prefix=&limit=`) |
+| GET | `/api/options/{symbol}` | Option bars + OI (`?start=&end=&limit=&interval=day`) |
 | GET | `/api/fundamentals/stocks` | Symbols with fundamentals cache (`?prefix=REL`) |
 | GET | `/api/fundamentals/{symbol}/{resource}` | Cached fundamentals (`profile`, `key-ratios`, …) |
 | GET | `/api/key-ratios/stocks` | Symbols with key-ratios cache (`?prefix=REL`) |
@@ -49,6 +52,7 @@ Overrides: `QUANT_USER`, `QUANT_DATA_DIR`, `QUANT_PORT`, `QUANT_BIND` (see scrip
 - `list_available_stocks` / `get_monthly_ohlcv` — monthly
 - `list_daily_stocks` / `get_daily_ohlcv` — daily
 - `list_minute_stocks` / `get_minute_ohlcv` — 1-minute (`scripts/sync_upstox_nse_minute.py`)
+- `list_option_underlyings` / `list_options` / `get_option_ohlcv` — NSE F&O options (`scripts/sync_upstox_nse_options.py`)
 - `list_fundamentals_stocks` / `get_fundamentals` — fundamentals (populate via `scripts/sync_upstox_fundamentals.py`)
 - `list_key_ratios_stocks` / `get_key_ratios` — key-ratios only (`scripts/sync_upstox_key_ratios.sh`)
 - `list_share_holdings_stocks` / `get_share_holdings` — share-holdings (`scripts/sync_upstox_share_holdings.sh`)
@@ -63,6 +67,16 @@ PYTHONPATH=src python scripts/sync_upstox_fundamentals.py --max-symbols 50
 ./scripts/sync_upstox_share_holdings.sh
 PYTHONPATH=src python scripts/sync_upstox_fundamentals.py --resources profile,key-ratios
 ```
+
+### Sync options (Upstox API)
+
+```bash
+PYTHONPATH=src python scripts/sync_upstox_nse_options.py --underlying RELIANCE --start 2025-06-01
+PYTHONPATH=src python scripts/sync_upstox_nse_options.py --symbol RELIANCE24DEC2500CE --start 2025-06-01
+PYTHONPATH=src python scripts/sync_upstox_nse_options.py --underlying NIFTY --expired --plan-only
+```
+
+REST: `GET /api/options?underlying=RELIANCE`, `GET /api/options/{symbol}`. Expired history needs Upstox Plus.
 
 ## Cursor MCP config
 

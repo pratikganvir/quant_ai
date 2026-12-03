@@ -1,0 +1,210 @@
+{
+  "rule": "Sell the call struck nearest 2% below the future, when the future is below its 20-session average. Hold 12 sessions, stop at 60% against the entry premium, target at 35% in favor.",
+  "note": "Chosen as the maximin among 261 of 27378 rules that were profitable in both halves after deleting the best trade in that half. The 60% stop never fired; P&L matches the same rule with no stop.",
+  "is": {
+    "n": 8,
+    "pnl": 98814.3,
+    "pf": 3.5235,
+    "ex_best": 60216.36,
+    "worst": -23544.19,
+    "gross_win": 137972.12
+  },
+  "oos": {
+    "n": 7,
+    "pnl": 80291.8,
+    "pf": 6.2561,
+    "ex_best": 54584.87,
+    "worst": -13428.05,
+    "gross_win": 95567.61
+  },
+  "book": {
+    "n": 15,
+    "pnl": 179106.1,
+    "pf": 4.2904,
+    "ex_best": 140508.16,
+    "worst": -23544.19,
+    "gross_win": 233539.73
+  },
+  "trades": [
+    {
+      "signal": "2026-01-30",
+      "entry": "2026-02-01",
+      "exit": "2026-02-16",
+      "strike": 26000.0,
+      "wing": null,
+      "entry_px": 1623.85,
+      "exit_px": 1826.2,
+      "pnl": -13403.35,
+      "reason": "time",
+      "bucket": 0
+    },
+    {
+      "signal": "2026-02-19",
+      "entry": "2026-02-20",
+      "exit": "2026-03-04",
+      "strike": 26000.0,
+      "wing": null,
+      "entry_px": 1698.95,
+      "exit_px": 1101.5,
+      "pnl": 38597.94,
+      "reason": "target",
+      "bucket": 0
+    },
+    {
+      "signal": "2026-03-05",
+      "entry": "2026-03-06",
+      "exit": "2026-03-13",
+      "strike": 26000.0,
+      "wing": null,
+      "entry_px": 1200.05,
+      "exit_px": 751.0,
+      "pnl": 29008.26,
+      "reason": "target",
+      "bucket": 0
+    },
+    {
+      "signal": "2026-03-16",
+      "entry": "2026-03-17",
+      "exit": "2026-04-06",
+      "strike": 24000.0,
+      "wing": null,
+      "entry_px": 1608.3,
+      "exit_px": 1406.35,
+      "pnl": 12889.88,
+      "reason": "time",
+      "bucket": 0
+    },
+    {
+      "signal": "2026-04-07",
+      "entry": "2026-04-08",
+      "exit": "2026-04-24",
+      "strike": 24000.0,
+      "wing": null,
+      "entry_px": 1799.0,
+      "exit_px": 1828.0,
+      "pnl": -2210.29,
+      "reason": "time",
+      "bucket": 1
+    },
+    {
+      "signal": "2026-05-05",
+      "entry": "2026-05-06",
+      "exit": "2026-05-21",
+      "strike": 25000.0,
+      "wing": null,
+      "entry_px": 1263.0,
+      "exit_px": 898.1,
+      "pnl": 23487.35,
+      "reason": "time",
+      "bucket": 1
+    },
+    {
+      "signal": "2026-05-22",
+      "entry": "2026-05-25",
+      "exit": "2026-06-08",
+      "strike": 24000.0,
+      "wing": null,
+      "entry_px": 1510.35,
+      "exit_px": 983.38,
+      "pnl": 33988.69,
+      "reason": "target",
+      "bucket": 1
+    },
+    {
+      "signal": "2026-06-09",
+      "entry": "2026-06-10",
+      "exit": "2026-06-25",
+      "strike": 24000.0,
+      "wing": null,
+      "entry_px": 1004.05,
+      "exit_px": 1363.0,
+      "pnl": -23544.19,
+      "reason": "time",
+      "bucket": 1
+    },
+    {
+      "signal": "2026-07-08",
+      "entry": "2026-07-09",
+      "exit": "2026-07-24",
+      "strike": 24000.0,
+      "wing": null,
+      "entry_px": 1218.95,
+      "exit_px": 1028.05,
+      "pnl": 12179.04,
+      "reason": "time",
+      "bucket": 2
+    },
+    {
+      "signal": "2026-07-27",
+      "entry": "2026-07-28",
+      "exit": "2026-08-12",
+      "strike": 24000.0,
+      "wing": null,
+      "entry_px": 1104.1,
+      "exit_px": 1307.25,
+      "pnl": -13428.05,
+      "reason": "time",
+      "bucket": 2
+    },
+    {
+      "signal": "2026-08-18",
+      "entry": "2026-08-19",
+      "exit": "2026-09-03",
+      "strike": 24000.0,
+      "wing": null,
+      "entry_px": 1098.05,
+      "exit_px": 811.0,
+      "pnl": 18450.24,
+      "reason": "time",
+      "bucket": 2
+    },
+    {
+      "signal": "2026-09-04",
+      "entry": "2026-09-07",
+      "exit": "2026-09-10",
+      "strike": 24000.0,
+      "wing": null,
+      "entry_px": 799.1,
+      "exit_px": 521.07,
+      "pnl": 17910.07,
+      "reason": "target",
+      "bucket": 2
+    },
+    {
+      "signal": "2026-09-11",
+      "entry": "2026-09-15",
+      "exit": "2026-09-28",
+      "strike": 23000.0,
+      "wing": null,
+      "entry_px": 1144.0,
+      "exit_px": 745.25,
+      "pnl": 25706.93,
+      "reason": "target",
+      "bucket": 2
+    },
+    {
+      "signal": "2026-09-29",
+      "entry": "2026-09-30",
+      "exit": "2026-10-08",
+      "strike": 22500.0,
+      "wing": null,
+      "entry_px": 950.0,
+      "exit_px": 619.15,
+      "pnl": 21321.34,
+      "reason": "target",
+      "bucket": 2
+    },
+    {
+      "signal": "2026-10-09",
+      "entry": "2026-10-12",
+      "exit": "2026-10-28",
+      "strike": 22400.0,
+      "wing": null,
+      "entry_px": 839.1,
+      "exit_px": 864.8,
+      "pnl": -1847.76,
+      "reason": "time",
+      "bucket": 2
+    }
+  ]
+}

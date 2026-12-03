@@ -1,0 +1,458 @@
+{
+  "chain": "2026-12-29",
+  "configs_tested": 27378,
+  "eligible_on_dec_through_mar": 796,
+  "skipped_before_april_june_confirm": 52,
+  "candidate": {
+    "key": "short|iv_low|p20|th0.000|m0.040|h5|s0.00|t0.35|w0.000",
+    "rule": "Sell the call struck nearest 4% above the future, when the at-the-money variance proxy is at or below its 20-session median. Hold 5 sessions, target at 35% in favor.",
+    "family": "short",
+    "is1": {
+      "n": 7,
+      "pnl": 36454.05,
+      "pf": 18.463,
+      "ex_best": 23560.89,
+      "worst": -2048.3,
+      "gross_win": 38541.55
+    },
+    "is2": {
+      "n": 8,
+      "pnl": 11408.85,
+      "pf": 2.9298,
+      "ex_best": 1242.52,
+      "worst": -2378.36,
+      "gross_win": 17320.84
+    },
+    "oos": {
+      "n": 13,
+      "pnl": -42943.42,
+      "pf": 0.3944,
+      "ex_best": -49954.67,
+      "worst": -51734.18,
+      "gross_win": 27961.9
+    },
+    "trades": [
+      {
+        "signal": "2026-01-30",
+        "entry": "2026-02-01",
+        "exit": "2026-02-01",
+        "strike": 28500.0,
+        "wing": null,
+        "entry_px": 461.0,
+        "exit_px": 301.3,
+        "pnl": 10281.92,
+        "reason": "target",
+        "bucket": 0
+      },
+      {
+        "signal": "2026-02-02",
+        "entry": "2026-02-03",
+        "exit": "2026-02-09",
+        "strike": 28000.0,
+        "wing": null,
+        "entry_px": 814.05,
+        "exit_px": 843.3,
+        "pnl": -2048.3,
+        "reason": "time",
+        "bucket": 0
+      },
+      {
+        "signal": "2026-02-11",
+        "entry": "2026-02-12",
+        "exit": "2026-02-18",
+        "strike": 29000.0,
+        "wing": null,
+        "entry_px": 468.95,
+        "exit_px": 467.95,
+        "pnl": -39.2,
+        "reason": "time",
+        "bucket": 0
+      },
+      {
+        "signal": "2026-02-19",
+        "entry": "2026-02-20",
+        "exit": "2026-02-26",
+        "strike": 29000.0,
+        "wing": null,
+        "entry_px": 394.05,
+        "exit_px": 354.05,
+        "pnl": 2506.05,
+        "reason": "time",
+        "bucket": 0
+      },
+      {
+        "signal": "2026-02-27",
+        "entry": "2026-03-02",
+        "exit": "2026-03-09",
+        "strike": 28000.0,
+        "wing": null,
+        "entry_px": 495.55,
+        "exit_px": 323.76,
+        "pnl": 11064.08,
+        "reason": "target",
+        "bucket": 0
+      },
+      {
+        "signal": "2026-03-16",
+        "entry": "2026-03-17",
+        "exit": "2026-03-23",
+        "strike": 26000.0,
+        "wing": null,
+        "entry_px": 699.0,
+        "exit_px": 498.7,
+        "pnl": 12893.16,
+        "reason": "time",
+        "bucket": 0
+      },
+      {
+        "signal": "2026-03-25",
+        "entry": "2026-03-27",
+        "exit": "2026-04-06",
+        "strike": 25500.0,
+        "wing": null,
+        "entry_px": 749.0,
+        "exit_px": 719.25,
+        "pnl": 1796.34,
+        "reason": "time",
+        "bucket": 0
+      },
+      {
+        "signal": "2026-04-08",
+        "entry": "2026-04-09",
+        "exit": "2026-04-16",
+        "strike": 27000.0,
+        "wing": null,
+        "entry_px": 400.0,
+        "exit_px": 434.9,
+        "pnl": -2378.36,
+        "reason": "time",
+        "bucket": 1
+      },
+      {
+        "signal": "2026-04-17",
+        "entry": "2026-04-20",
+        "exit": "2026-04-24",
+        "strike": 27000.0,
+        "wing": null,
+        "entry_px": 471.15,
+        "exit_px": 411.05,
+        "pnl": 3788.45,
+        "reason": "time",
+        "bucket": 1
+      },
+      {
+        "signal": "2026-04-27",
+        "entry": "2026-04-28",
+        "exit": "2026-05-05",
+        "strike": 27000.0,
+        "wing": null,
+        "entry_px": 401.0,
+        "exit_px": 390.25,
+        "pnl": 590.07,
+        "reason": "time",
+        "bucket": 1
+      },
+      {
+        "signal": "2026-05-06",
+        "entry": "2026-05-07",
+        "exit": "2026-05-12",
+        "strike": 27000.0,
+        "wing": null,
+        "entry_px": 456.55,
+        "exit_px": 298.41,
+        "pnl": 10166.34,
+        "reason": "target",
+        "bucket": 1
+      },
+      {
+        "signal": "2026-05-13",
+        "entry": "2026-05-14",
+        "exit": "2026-05-20",
+        "strike": 25500.0,
+        "wing": null,
+        "entry_px": 678.0,
+        "exit_px": 704.25,
+        "pnl": -1858.7,
+        "reason": "time",
+        "bucket": 1
+      },
+      {
+        "signal": "2026-05-21",
+        "entry": "2026-05-22",
+        "exit": "2026-05-29",
+        "strike": 26000.0,
+        "wing": null,
+        "entry_px": 521.55,
+        "exit_px": 476.9,
+        "pnl": 2775.98,
+        "reason": "time",
+        "bucket": 1
+      },
+      {
+        "signal": "2026-06-15",
+        "entry": "2026-06-16",
+        "exit": "2026-06-22",
+        "strike": 26000.0,
+        "wing": null,
+        "entry_px": 392.45,
+        "exit_px": 413.4,
+        "pnl": -1470.04,
+        "reason": "time",
+        "bucket": 1
+      },
+      {
+        "signal": "2026-06-23",
+        "entry": "2026-06-24",
+        "exit": "2026-07-01",
+        "strike": 26000.0,
+        "wing": null,
+        "entry_px": 348.0,
+        "exit_px": 349.6,
+        "pnl": -204.88,
+        "reason": "time",
+        "bucket": 1
+      },
+      {
+        "signal": "2026-07-02",
+        "entry": "2026-07-03",
+        "exit": "2026-07-09",
+        "strike": 26000.0,
+        "wing": null,
+        "entry_px": 404.0,
+        "exit_px": 294.5,
+        "pnl": 7011.25,
+        "reason": "time",
+        "bucket": 2
+      },
+      {
+        "signal": "2026-07-10",
+        "entry": "2026-07-13",
+        "exit": "2026-07-17",
+        "strike": 26000.0,
+        "wing": null,
+        "entry_px": 299.0,
+        "exit_px": 357.45,
+        "pnl": -3894.24,
+        "reason": "time",
+        "bucket": 2
+      },
+      {
+        "signal": "2026-07-21",
+        "entry": "2026-07-22",
+        "exit": "2026-07-28",
+        "strike": 26000.0,
+        "wing": null,
+        "entry_px": 305.55,
+        "exit_px": 240.35,
+        "pnl": 4145.62,
+        "reason": "time",
+        "bucket": 2
+      },
+      {
+        "signal": "2026-07-29",
+        "entry": "2026-07-30",
+        "exit": "2026-08-05",
+        "strike": 26000.0,
+        "wing": null,
+        "entry_px": 259.05,
+        "exit_px": 341.7,
+        "pnl": -5461.79,
+        "reason": "time",
+        "bucket": 2
+      },
+      {
+        "signal": "2026-08-06",
+        "entry": "2026-08-07",
+        "exit": "2026-08-13",
+        "strike": 27000.0,
+        "wing": null,
+        "entry_px": 134.6,
+        "exit_px": 94.8,
+        "pnl": 2520.22,
+        "reason": "time",
+        "bucket": 2
+      },
+      {
+        "signal": "2026-08-14",
+        "entry": "2026-08-17",
+        "exit": "2026-08-21",
+        "strike": 27000.0,
+        "wing": null,
+        "entry_px": 94.0,
+        "exit_px": 62.75,
+        "pnl": 1970.48,
+        "reason": "target",
+        "bucket": 2
+      },
+      {
+        "signal": "2026-08-24",
+        "entry": "2026-08-25",
+        "exit": "2026-08-31",
+        "strike": 26000.0,
+        "wing": null,
+        "entry_px": 171.2,
+        "exit_px": 144.0,
+        "pnl": 1695.21,
+        "reason": "time",
+        "bucket": 2
+      },
+      {
+        "signal": "2026-09-01",
+        "entry": "2026-09-02",
+        "exit": "2026-09-08",
+        "strike": 25500.0,
+        "wing": null,
+        "entry_px": 179.05,
+        "exit_px": 130.2,
+        "pnl": 3101.89,
+        "reason": "time",
+        "bucket": 2
+      },
+      {
+        "signal": "2026-09-15",
+        "entry": "2026-09-16",
+        "exit": "2026-09-22",
+        "strike": 25000.0,
+        "wing": null,
+        "entry_px": 149.0,
+        "exit_px": 120.25,
+        "pnl": 1799.43,
+        "reason": "time",
+        "bucket": 2
+      },
+      {
+        "signal": "2026-09-23",
+        "entry": "2026-09-24",
+        "exit": "2026-09-30",
+        "strike": 25000.0,
+        "wing": null,
+        "entry_px": 91.65,
+        "exit_px": 61.22,
+        "pnl": 1917.35,
+        "reason": "target",
+        "bucket": 2
+      },
+      {
+        "signal": "2026-10-15",
+        "entry": "2026-10-16",
+        "exit": "2026-10-23",
+        "strike": 24200.0,
+        "wing": null,
+        "entry_px": 174.95,
+        "exit_px": 115.37,
+        "pnl": 3800.45,
+        "reason": "target",
+        "bucket": 2
+      },
+      {
+        "signal": "2026-11-02",
+        "entry": "2026-11-03",
+        "exit": "2026-11-08",
+        "strike": 24500.0,
+        "wing": null,
+        "entry_px": 158.8,
+        "exit_px": 953.25,
+        "pnl": -51734.18,
+        "reason": "time",
+        "bucket": 2
+      },
+      {
+        "signal": "2026-11-13",
+        "entry": "2026-11-16",
+        "exit": "2026-11-20",
+        "strike": 26350.0,
+        "wing": null,
+        "entry_px": 129.9,
+        "exit_px": 279.8,
+        "pnl": -9815.11,
+        "reason": "time",
+        "bucket": 2
+      }
+    ]
+  },
+  "april_june_confirms": true,
+  "holdout_accepts": false,
+  "same_rule_other_chains": {
+    "2027-06-29": {
+      "n_days": 53,
+      "skipped": true
+    },
+    "2027-12-28": {
+      "n_days": 192,
+      "is1": {
+        "n": 0,
+        "pnl": 0.0,
+        "pf": null,
+        "ex_best": null,
+        "worst": null,
+        "gross_win": 0.0
+      },
+      "is2": {
+        "n": 5,
+        "pnl": 120.97,
+        "pf": 1.0301,
+        "ex_best": -2091.67,
+        "worst": -2645.86,
+        "gross_win": 4141.43
+      },
+      "oos": {
+        "n": 14,
+        "pnl": -15840.81,
+        "pf": 0.7548,
+        "ex_best": -28801.09,
+        "worst": -29312.51,
+        "gross_win": 48755.34
+      }
+    }
+  },
+  "next_on_dec_through_mar": [
+    {
+      "key": "short|mom_down|p5|th0.015|m0.000|h3|s0.00|t0.00|w0.000",
+      "rule": "Sell the call struck nearest at the future, when the future is down at least 1.5% over 5 sessions. Hold 3 sessions, no premium stop or target.",
+      "is1_pf": 59.1031,
+      "is1_pnl": 24208.85
+    },
+    {
+      "key": "short|mom_down|p5|th0.015|m0.000|h3|s0.00|t0.35|w0.000",
+      "rule": "Sell the call struck nearest at the future, when the future is down at least 1.5% over 5 sessions. Hold 3 sessions, target at 35% in favor.",
+      "is1_pf": 59.1031,
+      "is1_pnl": 24208.85
+    },
+    {
+      "key": "short|mom_down|p5|th0.015|m0.000|h3|s0.00|t0.60|w0.000",
+      "rule": "Sell the call struck nearest at the future, when the future is down at least 1.5% over 5 sessions. Hold 3 sessions, target at 60% in favor.",
+      "is1_pf": 59.1031,
+      "is1_pnl": 24208.85
+    },
+    {
+      "key": "short|mom_down|p5|th0.015|m0.000|h3|s0.00|t1.00|w0.000",
+      "rule": "Sell the call struck nearest at the future, when the future is down at least 1.5% over 5 sessions. Hold 3 sessions, target at 100% in favor.",
+      "is1_pf": 59.1031,
+      "is1_pnl": 24208.85
+    },
+    {
+      "key": "short|mom_down|p5|th0.015|m0.000|h3|s0.25|t0.00|w0.000",
+      "rule": "Sell the call struck nearest at the future, when the future is down at least 1.5% over 5 sessions. Hold 3 sessions, stop at 25% against the entry premium.",
+      "is1_pf": 59.1031,
+      "is1_pnl": 24208.85
+    },
+    {
+      "key": "short|mom_down|p5|th0.015|m0.000|h3|s0.25|t0.35|w0.000",
+      "rule": "Sell the call struck nearest at the future, when the future is down at least 1.5% over 5 sessions. Hold 3 sessions, stop at 25% against the entry premium, target at 35% in favor.",
+      "is1_pf": 59.1031,
+      "is1_pnl": 24208.85
+    },
+    {
+      "key": "short|mom_down|p5|th0.015|m0.000|h3|s0.25|t0.60|w0.000",
+      "rule": "Sell the call struck nearest at the future, when the future is down at least 1.5% over 5 sessions. Hold 3 sessions, stop at 25% against the entry premium, target at 60% in favor.",
+      "is1_pf": 59.1031,
+      "is1_pnl": 24208.85
+    },
+    {
+      "key": "short|mom_down|p5|th0.015|m0.000|h3|s0.25|t1.00|w0.000",
+      "rule": "Sell the call struck nearest at the future, when the future is down at least 1.5% over 5 sessions. Hold 3 sessions, stop at 25% against the entry premium, target at 100% in favor.",
+      "is1_pf": 59.1031,
+      "is1_pnl": 24208.85
+    }
+  ]
+}

@@ -30,9 +30,19 @@ TEJHQ_BASE_URL = os.getenv("TEJHQ_BASE_URL", "https://api.tejhq.dev")
 
 
 def _resolve_data_dir() -> Path:
-    configured = Path(os.getenv("QUANT_DATA_DIR", str(_DEFAULT_DATA_DIR))).expanduser()
+    env_value = os.getenv("QUANT_DATA_DIR", "").strip()
+    if env_value:
+        configured = Path(env_value).expanduser()
+    else:
+        repo_data = PROJECT_ROOT / "data"
+        if (repo_data / "cache").is_dir() or (repo_data / "parquet").is_dir():
+            configured = repo_data
+        else:
+            configured = Path(_DEFAULT_DATA_DIR).expanduser()
     for root in (configured, configured / "data"):
         if (root / "parquet").is_dir() or (root / "indices").is_dir():
+            return root
+        if (root / "cache").is_dir():
             return root
     return configured
 

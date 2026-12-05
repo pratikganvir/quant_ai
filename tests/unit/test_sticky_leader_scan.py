@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from quant.research.sticky_leader_scan import scan_sticky_leader
+from quant.research.sticky_leader_scan import scan_sticky_leader, sticky_leader_tables
 
 PANEL = Path(__file__).resolve().parents[2] / "data" / "cache" / "full_universe_monthly.parquet"
 
@@ -58,6 +58,28 @@ def test_a_holding_stays_when_it_slips_out_of_the_top_five():
     assert "OLD" not in fresh.symbols
     assert "OLD" in carried.symbols
     assert len(carried.targets) == 5
+
+
+def test_the_shortlist_matches_the_scan_and_names_its_reason():
+    rows = _rising_market()
+    for i in range(16):
+        stamp = f"{2006 + (i // 12):04d}-{(i % 12) + 1:02d}-01"
+        rows.append((stamp, "OLD", 30 + i, 200_000))
+        for slot, name in enumerate(("N1", "N2", "N3", "N4", "N5")):
+            rows.append((stamp, name, 20 + i * (3 + slot), 100_000))
+    panel = _panel(rows)
+    universe, shortlist, explanation = sticky_leader_tables(panel, {"OLD": 1.0})
+    result = scan_sticky_leader(panel, {"OLD": 1.0})
+    assert list(shortlist["Symbol"]) == [row.symbol for row in result.targets]
+    assert set(result.symbols) <= set(universe["Symbol"])
+    assert len(universe) <= 200
+    old = shortlist.loc[shortlist["Symbol"] == "OLD"].iloc[0]
+    assert "already hold" in old["Why"]
+    assert "10-month average" in old["Why"]
+    fresh = shortlist.loc[shortlist["Symbol"] != "OLD"].iloc[0]
+    assert "open slot" in fresh["Why"]
+    assert "Monthly volatility" in universe.columns
+    assert "Median volume" in universe.columns
 
 
 def test_gate_off_is_cash():

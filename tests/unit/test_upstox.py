@@ -63,6 +63,16 @@ def test_interval_chunks_1minute_do_not_cross_month():
     assert chunks[1][0] == date(2026, 4, 1)
 
 
+def test_interval_chunks_1minute_full_year_minimum():
+    from quant.data.upstox import _interval_chunks, calendar_year_range
+
+    start, end = calendar_year_range(2024)
+    chunks = _interval_chunks("1minute", start, end)
+    assert len(chunks) == 12
+    assert chunks[0] == (date(2024, 1, 1), date(2024, 1, 31))
+    assert chunks[-1] == (date(2024, 12, 1), date(2024, 12, 31))
+
+
 def test_candles_to_dataframe():
     candles = [
         ["2024-06-03T00:00:00+05:30", 100.0, 105.0, 99.0, 104.0, 1000, 0],

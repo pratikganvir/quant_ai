@@ -1,0 +1,5 @@
+# Strategy research dashboard (scripts/run_strategy_dashboard.py).
+# FastAPI and uvicorn are listed in requirements-mcp.txt.
+jinja2>=3.1
+markdown>=3.6
+openpyxl>=3.1

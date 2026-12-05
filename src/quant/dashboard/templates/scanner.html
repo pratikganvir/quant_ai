@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}{{ scanner.name }}{% endblock %}
+{% block body %}
+<article class="strategy">
+  <div class="strategy-head">
+    <p class="eyebrow"><a href="/scanners">Scanners</a> · <a href="/strategies/{{ scanner.strategy_id }}">Rules and research</a></p>
+    <h1>{{ scanner.name }}</h1>
+    <p class="lede">The monthly sticky-leader list. While the gate is off, the account goes into the deposit. You trade at the broker, then record the fill.</p>
+  </div>
+  {% if error %}<p class="verdict">{{ error }}</p>{% endif %}
+  <div class="actions">
+    <form method="post" action="/scanners/{{ scanner.id }}/enabled">
+      <input type="hidden" name="enabled" value="{{ '0' if scanner.enabled else '1' }}">
+      <button type="submit">{{ "Turn off" if scanner.enabled else "Turn on" }}</button>
+    </form>
+    <form method="post" action="/scanners/{{ scanner.id }}/run">
+      <button type="submit" {% if not scanner.enabled %}disabled{% endif %}>Run now</button>
+    </form>
+    <p class="meta">{{ "On. A run saves a rule log and the orders." if scanner.enabled else "Off. Turn it on to save a run. The email job is separate and keeps its own paper book." }}</p>
+  </div>
+  <section>
+    <h2>Runs</h2>
+    {% if runs %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>When</th><th>Signal month</th><th>Gate</th><th>Interest</th></tr>
+        </thead>
+        <tbody>
+          {% for run in runs %}
+          <tr>
+            <td><a href="/scanners/{{ scanner.id }}/runs/{{ run.id }}">{{ run.started_at }}</a></td>
+            <td>{{ run.signal_month }}</td>
+            <td>{{ "On" if run.gate_on else "Off" }}</td>
+            <td>{{ run.interest|money }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="empty">No runs yet.</p>
+    {% endif %}
+  </section>
+</article>
+{% endblock %}

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Strategy desk{% endblock %}</title>
+  <link rel="stylesheet" href="/static/dashboard.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/">Strategy desk</a>
+    <nav class="top-nav" aria-label="Sections">
+      <a href="/">Strategies</a>
+      <a href="/scanners">Scanners</a>
+      <a href="/portfolio">Portfolio</a>
+    </nav>
+    <p class="top-note">Rules, research, scanners, and the live book.</p>
+  </header>
+  <main>
+    {% block body %}{% endblock %}
+  </main>
+</body>
+</html>

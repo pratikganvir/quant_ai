@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Run {{ run.started_at }}{% endblock %}
+{% block body %}
+<article class="strategy">
+  <div class="strategy-head">
+    <p class="eyebrow"><a href="/scanners/{{ scanner.id }}">{{ scanner.name }}</a> · <a href="/portfolio">Live portfolio</a></p>
+    <h1>{{ run.started_at }}</h1>
+    <p class="lede">Signal month {{ run.signal_month }}. NIFTYBEES close {{ run.benchmark_close|money }} against the 12-month average {{ run.benchmark_average|money }}. Gate {{ "on" if run.gate_on else "off" }}. Equity used for the share count {{ run.equity|money }}.</p>
+  </div>
+  {% if error %}<p class="verdict">{{ error }}</p>{% endif %}
+  {% if run.interest %}
+  <p class="verdict">Deposit interest credited: {{ run.interest|money }}.</p>
+  {% endif %}
+
+  <section>
+    <h2>Rule checks</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Check</th><th>Name</th><th></th><th>Detail</th></tr>
+        </thead>
+        <tbody>
+          {% for check in run.checks %}
+          <tr>
+            <td>{{ check.step }}</td>
+            <td>{{ check.name }}</td>
+            <td class="{{ 'up' if check.passed else 'down' }}">{{ "Met" if check.passed else "Failed" }}</td>
+            <td>{{ check.detail }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Orders</h2>
+    {% if run.orders %}
+    <div class="orders">
+      {% for order in run.orders %}
+      <article class="order">
+        <h3>{{ order.label }} {{ order.symbol }}</h3>
+        <p>{{ order.reason }}</p>
+        <dl class="metrics">
+          {% if order.weight is not none %}
+          <div><dt>Weight</dt><dd>{{ order.weight|pct }}</dd></div>
+          {% endif %}
+          {% if order.rank is not none %}
+          <div><dt>Rank</dt><dd>{{ order.rank|pct }}</dd></div>
+          {% endif %}
+          {% if order.close is not none %}
+          <div><dt>Signal close</dt><dd>{{ order.close|money }}</dd></div>
+          {% endif %}
+          {% if order.average is not none %}
+          <div><dt>10-month average</dt><dd>{{ order.average|money }}</dd></div>
+          {% endif %}
+          <div><dt>Suggested</dt><dd>{{ order.suggested|qty }}</dd></div>
+          <div><dt>Status</dt><dd>{{ order.status }}</dd></div>
+        </dl>
+        {% if order.status == "pending" %}
+        <form method="post" action="/orders/{{ order.id }}/fill" class="fill">
+          <input type="hidden" name="scanner_id" value="{{ scanner.id }}">
+          <input type="hidden" name="run_id" value="{{ run.id }}">
+          <label>{{ "Rupees" if order.side in ("deposit", "close_deposit") else "Shares" }}
+            <input name="quantity" type="number" step="any" min="0" value="{{ order.suggested }}" required>
+          </label>
+          {% if order.side in ("buy", "sell") %}
+          <label>Price
+            <input name="price" type="number" step="any" min="0" value="{{ order.close if order.close is not none else '' }}" required>
+          </label>
+          {% endif %}
+          <label>Date
+            <input name="traded_on" type="date" value="{{ today }}" required>
+          </label>
+          <button type="submit">Record</button>
+        </form>
+        <form method="post" action="/orders/{{ order.id }}/skip">
+          <input type="hidden" name="scanner_id" value="{{ scanner.id }}">
+          <input type="hidden" name="run_id" value="{{ run.id }}">
+          <button type="submit" class="ghost">Skip</button>
+        </form>
+        {% elif order.status == "done" %}
+        <p class="meta">Recorded {{ order.fill_quantity|qty }}{% if order.fill_price is not none %} at {{ order.fill_price|money }}{% endif %} on {{ order.fill_date }}.</p>
+        {% else %}
+        <p class="meta">Skipped. The book was not changed.</p>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="empty">No orders. The book already matches this signal.</p>
+    {% endif %}
+  </section>
+</article>
+{% endblock %}

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Scanners{% endblock %}
+{% block body %}
+<section class="intro">
+  <h1>Scanners</h1>
+</section>
+{% if error %}<p class="verdict">{{ error }}</p>{% endif %}
+<div class="cards">
+  {% for scanner in scanners %}
+  <a class="card" href="/scanners/{{ scanner.id }}">
+    <h3>{{ scanner.name }}</h3>
+    <p>{{ "On" if scanner.enabled else "Off" }}. Decisions are recorded here. Nothing is sent to a broker.</p>
+    <ul class="marks">
+      <li>{{ "On" if scanner.enabled else "Off" }}</li>
+    </ul>
+  </a>
+  {% endfor %}
+</div>
+{% endblock %}

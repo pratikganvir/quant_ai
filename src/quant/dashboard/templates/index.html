@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Strategy research{% endblock %}
+{% block body %}
+<section class="intro">
+  <h1>{{ count }} strategies</h1>
+  <label class="filter">
+    <span>Filter</span>
+    <input id="filter" type="search" placeholder="Name or description" autocomplete="off">
+  </label>
+</section>
+{% for family, cards in groups %}
+<section class="family" data-family>
+  <h2>{{ family }}</h2>
+  <div class="cards">
+    {% for card in cards %}
+    <a class="card" href="/strategies/{{ card.strategy.id }}" data-strategy="{{ (card.strategy.title ~ ' ' ~ card.strategy.summary)|lower }}">
+      <h3>{{ card.strategy.title }}</h3>
+      {% if card.strategy.summary %}
+      <p>{{ card.strategy.summary }}</p>
+      {% endif %}
+      {% if card.metrics %}
+      <dl class="metrics">
+        {% for metric in card.metrics %}
+        <div>
+          <dt>{{ metric.label }}</dt>
+          <dd class="{{ metric.tone }}">{{ metric.value }}</dd>
+        </div>
+        {% endfor %}
+      </dl>
+      {% endif %}
+      {% if card.marks %}
+      <ul class="marks">
+        {% for mark in card.marks %}
+        <li>{{ mark }}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}
+<p id="filter-empty" class="empty" hidden>No strategy matches that filter.</p>
+<script>
+  const filter = document.getElementById("filter");
+  const empty = document.getElementById("filter-empty");
+  filter.addEventListener("input", () => {
+    const query = filter.value.trim().toLowerCase();
+    let visible = 0;
+    document.querySelectorAll("[data-family]").forEach((section) => {
+      let shown = 0;
+      section.querySelectorAll("[data-strategy]").forEach((card) => {
+        const match = !query || card.dataset.strategy.includes(query);
+        card.hidden = !match;
+        if (match) shown += 1;
+      });
+      section.hidden = shown === 0;
+      visible += shown;
+    });
+    empty.hidden = visible !== 0;
+  });
+</script>
+{% endblock %}

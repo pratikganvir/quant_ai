@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Portfolio{% endblock %}
+{% block body %}
+<section class="intro">
+  <h1>Portfolio</h1>
+</section>
+{% if error %}<p class="verdict">{{ error }}</p>{% endif %}
+
+{% if available %}
+<form method="post" action="/portfolio/join" class="fill join">
+  <label>Strategy
+    <select name="strategy_id">
+      {% for strategy in available %}
+      <option value="{{ strategy.id }}">{{ strategy.title }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Cash
+    <input name="cash" type="number" step="0.01" min="0" required>
+  </label>
+  <button type="submit">Join</button>
+</form>
+{% endif %}
+
+{% if view.sleeves %}
+<section>
+  <h2>Combined</h2>
+  <dl class="metrics metrics-large">
+    <div><dt>Equity</dt><dd>{{ view.equity|money }}</dd></div>
+    <div><dt>Cash</dt><dd>{{ view.cash|money }}</dd></div>
+    <div><dt>Deposit</dt><dd>{{ view.deposit|money }}</dd></div>
+  </dl>
+  <p class="meta">Shares are marked at the latest month-end close. The deposit earns 7% a year, credited when a later scanner month closes with the account still in the deposit.</p>
+  {% if view.combined %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Symbol</th><th>Shares</th><th>Price</th><th>Value</th><th>Sleeves</th></tr>
+      </thead>
+      <tbody>
+        {% for line in view.combined %}
+        <tr>
+          <td>{{ line.symbol }}</td>
+          <td>{{ line.shares|qty }}</td>
+          <td>{{ line.price|money }}</td>
+          <td>{{ line.value|money }}</td>
+          <td>
+            {% for title, shares in line.sleeves %}
+            {{ title }} {{ shares|qty }}{% if not loop.last %}, {% endif %}
+            {% endfor %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty">No shares yet. Cash and deposits are in the totals above.</p>
+  {% endif %}
+</section>
+
+{% for sleeve in view.sleeves %}
+<section>
+  <h2>{{ sleeve.title }}</h2>
+  <dl class="metrics">
+    <div><dt>Equity</dt><dd>{{ sleeve.equity|money }}</dd></div>
+    <div><dt>Cash</dt><dd>{{ sleeve.cash|money }}</dd></div>
+    <div><dt>Deposit</dt><dd>{{ sleeve.deposit|money }}</dd></div>
+  </dl>
+  {% if sleeve.positions %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Symbol</th><th>Shares</th><th>Price</th><th>Value</th></tr>
+      </thead>
+      <tbody>
+        {% for position in sleeve.positions %}
+        <tr>
+          <td>{{ position.symbol }}</td>
+          <td>{{ position.shares|qty }}</td>
+          <td>{{ position.price|money }}</td>
+          <td>{{ position.value|money }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty">No shares in this book.</p>
+  {% endif %}
+</section>
+{% endfor %}
+{% else %}
+<p class="empty">Join a strategy and set the cash you are allocating. That opens its live book. The combined portfolio adds every book you have joined.</p>
+{% endif %}
+{% endblock %}

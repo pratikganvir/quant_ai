@@ -1,0 +1,359 @@
+{% extends "base.html" %}
+{% block title %}{{ view.strategy.title }}{% endblock %}
+{% block body %}
+<article class="strategy">
+  <div class="strategy-head">
+    <p class="eyebrow"><a href="/">All strategies</a> · {{ view.strategy.family }}</p>
+    <h1>{{ view.strategy.title }}</h1>
+    {% if view.strategy.id == "average_only_sticky_fd_cash" %}
+    <p class="live-links"><a href="/scanners/sticky_fd_cash">Scanner</a> · <a href="/portfolio">Live portfolio</a></p>
+    {% endif %}
+    {% if view.strategy.summary %}
+    <p class="lede">{{ view.strategy.summary }}</p>
+    {% endif %}
+    {% if view.metrics %}
+    <dl class="metrics metrics-large">
+      {% for metric in view.metrics %}
+      <div>
+        <dt>{{ metric.label }}</dt>
+        <dd class="{{ metric.tone }}">{{ metric.value }}</dd>
+      </div>
+      {% endfor %}
+    </dl>
+    {% endif %}
+    {% if view.verdict %}
+    <p class="verdict">{{ view.verdict }}</p>
+    {% endif %}
+  </div>
+
+  <nav class="section-nav" aria-label="On this page">
+    <a href="#overview">Overview</a>
+    <a href="#rules">Rules</a>
+    <a href="#execution">Execution</a>
+    <a href="#analysis">Analysis</a>
+    {% if view.portfolio %}<a href="#portfolio">Portfolio</a>{% endif %}
+    <a href="#trades">Trades</a>
+  </nav>
+
+  <section id="overview">
+    <h2>Overview</h2>
+    <ul class="files">
+      {% for doc in view.strategy.documents %}
+      <li><span>{{ doc.kind }}</span> {{ doc.rel }}</li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section id="rules">
+    <h2>Rules</h2>
+    {% if view.rules %}
+      {% for name, html in view.rules %}
+      <h3 class="doc-name">{{ name }}</h3>
+      <div class="prose">{{ html|safe }}</div>
+      {% endfor %}
+    {% else %}
+    <p class="empty">This strategy has no rules document.</p>
+    {% endif %}
+  </section>
+
+  <section id="execution">
+    <h2>Execution</h2>
+    {% if view.execution %}
+      {% for name, html in view.execution %}
+      <h3 class="doc-name">{{ name }}</h3>
+      <div class="prose">{{ html|safe }}</div>
+      {% endfor %}
+    {% else %}
+    <p class="empty">This strategy has no execution note.</p>
+    {% endif %}
+  </section>
+
+  <section id="analysis">
+    <h2>Analysis</h2>
+    {% if view.reports or view.narratives %}
+      {% for report in view.reports %}
+      <article class="report">
+        <h3>{{ report.name }}</h3>
+        {% if report.blurb %}
+        <p class="lede">{{ report.blurb }}</p>
+        {% endif %}
+        {% if report.metrics %}
+        <dl class="metrics">
+          {% for metric in report.metrics %}
+          <div>
+            <dt>{{ metric.label }}</dt>
+            <dd class="{{ metric.tone }}">{{ metric.value }}</dd>
+          </div>
+          {% endfor %}
+        </dl>
+        {% endif %}
+        {% for chart in report.charts %}
+        <figure class="chart">
+          <figcaption>{{ chart.title }}</figcaption>
+          {{ chart.svg|safe }}
+        </figure>
+        {% endfor %}
+        {% for table in report.tables %}
+        {% include "table.html" %}
+        {% endfor %}
+      </article>
+      {% endfor %}
+      {% for name, html in view.narratives %}
+      <article class="report">
+        <h3>{{ name }}</h3>
+        <div class="prose">{{ html|safe }}</div>
+      </article>
+      {% endfor %}
+    {% else %}
+    <p class="empty">This strategy has no analysis report.</p>
+    {% endif %}
+  </section>
+
+  {% if view.portfolio %}
+  <section id="portfolio">
+    <h2>Portfolio</h2>
+    <div class="player">
+      {% if view.portfolio|length > 1 %}
+      <label class="book-picker">Trade list
+        <select id="port-book">
+          {% for book in view.portfolio %}
+          <option value="{{ loop.index0 }}">{{ book.source }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% endif %}
+      <div class="player-controls">
+        <button type="button" id="port-prev" aria-label="Previous date">←</button>
+        <input id="port-range" type="range" min="0" value="0" aria-label="Date">
+        <button type="button" id="port-next" aria-label="Next date">→</button>
+      </div>
+      <p class="player-when"><strong id="port-date"></strong> <span id="port-count" class="meta"></span></p>
+      <dl class="metrics metrics-large" id="port-account"></dl>
+      <p class="meta" id="port-change"></p>
+      <h3>Sold at this open</h3>
+      <div id="port-sold"></div>
+      <h3>Still held</h3>
+      <div id="port-held"></div>
+    </div>
+    <script id="portfolio-data" type="application/json">{{ view.portfolio|tojson }}</script>
+    <script>
+      const books = JSON.parse(document.getElementById("portfolio-data").textContent);
+      const range = document.getElementById("port-range");
+      const bookSelect = document.getElementById("port-book");
+      let book = 0;
+      let index = 0;
+
+      function frames() { return books[book].frames; }
+
+      function step(by) {
+        index = Math.min(frames().length - 1, Math.max(0, index + by));
+        range.value = String(index);
+        draw();
+      }
+
+      function moneyChange(list, at) {
+        const now = list[at];
+        if (now.account == null) return now.gain_text || "";
+        for (let i = at - 1; i >= 0; i--) {
+          if (list[i].account != null && list[i].account !== now.account) {
+            if (now.pnl_book) {
+              const diff = now.account - list[i].account;
+              const sign = diff > 0 ? "+" : "";
+              return sign + "₹" + Math.round(diff).toLocaleString("en-IN") + " since " + list[i].label;
+            }
+            const pct = (now.account / list[i].account - 1) * 100;
+            const sign = pct > 0 ? "+" : "";
+            return sign + pct.toFixed(1) + "% since " + list[i].label;
+          }
+        }
+        return now.gain_text || "";
+      }
+
+      function table(rows, columns) {
+        if (!rows.length) return null;
+        const el = document.createElement("table");
+        const head = document.createElement("tr");
+        columns.forEach((column) => {
+          const th = document.createElement("th");
+          th.textContent = column[0];
+          head.appendChild(th);
+        });
+        const thead = document.createElement("thead");
+        thead.appendChild(head);
+        el.appendChild(thead);
+        const body = document.createElement("tbody");
+        rows.forEach((row) => {
+          const tr = document.createElement("tr");
+          columns.forEach((column) => {
+            const td = document.createElement("td");
+            td.textContent = row[column[1]] || "—";
+            if (column[2] && row[column[2]]) td.className = row[column[2]];
+            tr.appendChild(td);
+          });
+          body.appendChild(tr);
+        });
+        el.appendChild(body);
+        if (rows.some((row) => typeof row.invested === "number")) {
+          const invested = rows.reduce((sum, row) => sum + (row.invested || 0), 0);
+          const value = rows.reduce((sum, row) => sum + (row.value || 0), 0);
+          const foot = document.createElement("tr");
+          columns.forEach((column, at) => {
+            const td = document.createElement("td");
+            if (at === 0) td.textContent = "Total";
+            else if (column[1] === "invested_text") td.textContent = inr(invested);
+            else if (column[1] === "value_text") td.textContent = inr(value);
+            foot.appendChild(td);
+          });
+          const tfoot = document.createElement("tfoot");
+          tfoot.appendChild(foot);
+          el.appendChild(tfoot);
+        }
+        return el;
+      }
+
+      function inr(amount) {
+        const sign = amount < 0 ? "-" : "";
+        const parts = Math.abs(amount).toFixed(2).split(".");
+        let whole = parts[0];
+        const frac = parts[1];
+        if (whole.length > 3) {
+          const tail = whole.slice(-3);
+          let head = whole.slice(0, -3);
+          const groups = [];
+          while (head.length > 2) {
+            groups.unshift(head.slice(-2));
+            head = head.slice(0, -2);
+          }
+          if (head) groups.unshift(head);
+          whole = groups.join(",") + "," + tail;
+        }
+        return sign + "₹" + whole + "." + frac;
+      }
+
+      function draw() {
+        const list = frames();
+        const frame = list[index];
+        range.max = String(list.length - 1);
+        document.getElementById("port-date").textContent = frame.label;
+        document.getElementById("port-count").textContent = (index + 1) + " of " + list.length;
+        const account = document.getElementById("port-account");
+        account.replaceChildren();
+        function metric(label, value, pct, tone) {
+          const block = document.createElement("div");
+          const dt = document.createElement("dt");
+          dt.textContent = label;
+          const dd = document.createElement("dd");
+          dd.textContent = pct ? value + "  " + pct : value;
+          if (tone) dd.className = tone;
+          block.append(dt, dd);
+          account.appendChild(block);
+        }
+        function moneyTone(text) {
+          if (!text || text.startsWith("₹0")) return "";
+          return text.startsWith("-") ? "down" : "up";
+        }
+        const accountTone = frame.account != null && frame.account < (frame.pnl_book ? 0 : 1) ? "down" : "up";
+        metric(frame.pnl_book ? "Realized P&L" : "Account", frame.account_text, "", accountTone);
+        if (frame.realized_text) {
+          metric("Realized", frame.realized_text, frame.realized_pct, moneyTone(frame.realized_text));
+          metric("Unrealized", frame.unrealized_text, frame.unrealized_pct, moneyTone(frame.unrealized_text));
+        }
+        const change = document.getElementById("port-change");
+        const mark = frame.mark_label ? "Last sale " + frame.mark_label + ". " : "";
+        change.textContent = mark + moneyChange(list, index);
+
+        const soldHost = document.getElementById("port-sold");
+        soldHost.replaceChildren();
+        const soldCols = frame.sold.some((row) => typeof row.invested === "number")
+          ? [["Stock", "symbol"], ["Bought", "entry"], ["Buy", "entry_px"], ["Sell", "exit_px"], ["Result", "result", "tone"], ["Invested", "invested_text"], ["Value", "value_text"], ["P&L", "pnl", "tone"]]
+          : [["Stock", "symbol"], ["Bought", "entry"], ["Buy", "entry_px"], ["Sell", "exit_px"], ["Result", "result", "tone"]];
+        const sold = table(frame.sold, soldCols);
+        if (sold) {
+          const wrap = document.createElement("div");
+          wrap.className = "table-wrap";
+          wrap.appendChild(sold);
+          soldHost.appendChild(wrap);
+        } else {
+          const empty = document.createElement("p");
+          empty.className = "empty";
+          empty.textContent = "Nothing sold at this open.";
+          soldHost.appendChild(empty);
+        }
+
+        const heldHost = document.getElementById("port-held");
+        heldHost.replaceChildren();
+        const heldCols = frame.held.some((row) => typeof row.invested === "number")
+          ? [["Stock", "symbol"], ["Bought", "entry"], ["Buy", "entry_px"], ["Held", "held"], ["Move", "move", "tone"], ["Invested", "invested_text"], ["Value", "value_text"], ["Unrealized", "pnl", "tone"]]
+          : [["Stock", "symbol"], ["Bought", "entry"], ["Buy", "entry_px"], ["Held", "held"]];
+        const held = table(frame.held, heldCols);
+        if (held) {
+          const wrap = document.createElement("div");
+          wrap.className = "table-wrap";
+          wrap.appendChild(held);
+          heldHost.appendChild(wrap);
+        } else {
+          const empty = document.createElement("p");
+          empty.className = "empty";
+          empty.textContent = "Nothing held. The book is in cash.";
+          heldHost.appendChild(empty);
+        }
+      }
+
+      document.getElementById("port-prev").addEventListener("click", () => step(-1));
+      document.getElementById("port-next").addEventListener("click", () => step(1));
+      range.addEventListener("input", () => { index = Number(range.value); draw(); });
+      if (bookSelect) {
+        bookSelect.addEventListener("change", () => {
+          book = Number(bookSelect.value);
+          index = frames().length - 1;
+          draw();
+        });
+      }
+      document.addEventListener("keydown", (event) => {
+        if (event.target.closest("input, textarea, select")) return;
+        if (event.key === "ArrowLeft") { event.preventDefault(); step(-1); }
+        if (event.key === "ArrowRight") { event.preventDefault(); step(1); }
+      });
+      index = frames().length - 1;
+      draw();
+    </script>
+  </section>
+  {% endif %}
+
+  <section id="trades">
+    <h2>Trades</h2>
+    {% if view.trades %}
+      {% for trades in view.trades %}
+      <article class="report">
+        <h3>{{ trades.source }}</h3>
+        <p class="meta">{{ trades.total }} rows · page {{ trades.page }} of {{ trades.pages }}</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>{% for column in trades.columns %}<th>{{ column }}</th>{% endfor %}</tr>
+            </thead>
+            <tbody>
+              {% for row in trades.rows %}
+              <tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if trades.pages > 1 %}
+        <p class="pager">
+          {% if trades.page > 1 %}
+          <a href="?source={{ trades.source|urlencode }}&page={{ trades.page - 1 }}#trades">Previous</a>
+          {% endif %}
+          {% if trades.page < trades.pages %}
+          <a href="?source={{ trades.source|urlencode }}&page={{ trades.page + 1 }}#trades">Next</a>
+          {% endif %}
+        </p>
+        {% endif %}
+      </article>
+      {% endfor %}
+    {% else %}
+    <p class="empty">This strategy has no trade list.</p>
+    {% endif %}
+  </section>
+</article>
+{% endblock %}

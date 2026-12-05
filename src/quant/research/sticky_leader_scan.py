@@ -396,7 +396,13 @@ def _universe_frame(measured: _Measured) -> pd.DataFrame:
     frame = pd.DataFrame(rows)
     if frame.empty:
         return frame
-    return frame.sort_values(["Rank", "Symbol"], ascending=[False, True], na_position="last").reset_index(drop=True)
+    frame["_meets"] = frame["Symbol"].isin(eligible_set)
+    frame = frame.sort_values(
+        ["_meets", "Rank", "Symbol"],
+        ascending=[False, False, True],
+        na_position="last",
+    )
+    return frame.drop(columns="_meets").reset_index(drop=True)
 
 
 def _screen_note(

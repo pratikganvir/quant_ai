@@ -80,6 +80,9 @@ def test_the_shortlist_matches_the_scan_and_names_its_reason():
     assert "open slot" in fresh["Why"]
     assert "Monthly volatility" in universe.columns
     assert "Median volume" in universe.columns
+    meets = universe["Screen"].str.startswith("Eligible")
+    assert list(meets) == sorted(meets, reverse=True)
+    assert universe.loc[meets, "Rank"].is_monotonic_decreasing
 
 
 def test_gate_off_is_cash():
